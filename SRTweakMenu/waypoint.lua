@@ -51,7 +51,7 @@ local RAYCAST_FREE = 0x820C7850  -- (result*)
 local RAY_RADIUS   = 0x82038850  -- 0.425: the character capsule's radius
 local RAY_FILTER   = 0x828279D0  -- the collision filter word the game's probe passes
 
-local INVULNERABLE = 0x00100000  -- flag bit at player+216
+local INVULNERABLE = 1  -- bit at player+212: the game's invulnerability (turn_invulnerable)
 
 local close_map = wml.setting("waypoint_close_map", true)
 local debug_on = wml.setting("debug", false)
@@ -126,10 +126,9 @@ end
 -- fall start (+404) kept at the player, so no fall damage, stumble or
 -- ragdoll. Put back as it was afterwards.
 local function set_invulnerable(p, want)
-  local flags = read_u32(p + 216)
+  local flags = read_u32(p + 212)
   if want then flags = flags | INVULNERABLE else flags = flags & ~INVULNERABLE & 0xFFFFFFFF end
-  write_u32(p + 216, flags)
-  write_u32(p + 212, read_u32(p + 212) | 1)  -- the game's dirty flag
+  write_u32(p + 212, flags)
 end
 local shield_was, shield_until = nil, 0
 local tick, rate = 0, 50

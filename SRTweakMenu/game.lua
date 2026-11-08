@@ -31,20 +31,27 @@ G.TAKE_DAMAGE   = 0x824470D0  -- (victim, attacker, ..., f1 = damage); every dam
 
 -- Player object fields.
 G.P = {
-  POS = 20, TYPE = 72, DIRTY = 212, FLAGS = 216, NAV_NODE = 392, FALL_START = 404,
+  POS = 20, TYPE = 72, FLAGS2 = 212, FLAGS = 216, NAV_NODE = 392, FALL_START = 404,
   PLAYER_MARK = 224,   -- 1 on the player (SAY_LINE then skips the talking face animation)
   CONTROLLER = 476, STATE = 508, HEALTH_MAX = 1908, HEALTH = 1912, DAMAGE_FACTOR = 2068, CASH = 2320, INVENTORY = 2324,
   VEHICLE = 2496, VEHICLE_BYTE = 2569, NOT_DRIVING = 3456, EQUIPPED = 3548,
   RESPECT = 3848, RESPECT_BAR = 3860, NOTORIETY = 3868,
 }
--- Bits in the flags word at +216.
-G.FLAG = { INVULNERABLE = 0x00100000, PERFECT_AIM = 0x00200000, NO_RAGDOLL = 0x00800000, NO_FLINCH = 0x40 }
+-- Bits in the flags word at +216. (0x00100000 is not invulnerability: it's
+-- turn_invulnerable's "the player can still hurt it" exception, read only
+-- while +212 bit 1 is set.)
+G.FLAG = { PLAYER_CAN_HURT = 0x00100000, PERFECT_AIM = 0x00200000, NO_RAGDOLL = 0x00800000, NO_FLINCH = 0x40 }
 -- 0x824497F0(human, ms, ...) knocks a human down; it's the only reader of
 -- NO_RAGDOLL and refuses while it's set. 0x825807A8 (leaving a car) calls
 -- it from three places (returns 0x82580F20, 0x82581064, 0x8258119C).
 G.KNOCKDOWN = 0x824497F0
--- Bits in the word at +212 (bit 1 is the game's dirty flag).
-G.FLAG212 = { NO_EXPLOSION_FLING = 2, NO_KNEECAP = 4 }
+-- Bits in the word at +212. Bit 1 is the game's invulnerability: the
+-- take-damage function (0x824470D0) drops every hit while it's set (unless
+-- +216 0x00100000 is set and the attacker is a player). turn_invulnerable
+-- (0x824DDC38) sets it, turn_vulnerable (0x824DE358) clears it and the
+-- +216 bit. (Older versions of the menu took it for a "dirty flag" and set
+-- it with every flag change, which left you unhurtable for good.)
+G.FLAG212 = { INVULNERABLE = 1, NO_EXPLOSION_FLING = 2, NO_KNEECAP = 4 }
 
 -- Notoriety: 24 bytes per gang at player+3868: +0 level, +4 min, +8 max, +12 points.
 G.GANG = { carnales = 0, vice_kings = 1, rollerz = 2, players = 3, police = 4 }
@@ -463,10 +470,12 @@ function G.set_bits(addr, mask, on)
 end
 function G.has_bits(addr, mask) return (read_u32(addr) & mask) ~= 0 end
 
--- Player flags carry the game's dirty bit so the change is noticed.
-function G.player_flag(p, mask, on)
-  G.set_bits(p + G.P.FLAGS, mask, on)
-  write_u32(p + G.P.DIRTY, read_u32(p + G.P.DIRTY) | 1)
+-- The player's invulnerability, as turn_invulnerable / turn_vulnerable
+-- set it: +212 bit 1 (and off, the +216 exception with it).
+function G.invulnerable(p) return G.has_bits(p + G.P.FLAGS2, G.FLAG212.INVULNERABLE) end
+function G.set_invulnerable(p, on)
+  G.set_bits(p + G.P.FLAGS2, G.FLAG212.INVULNERABLE, on)
+  if not on then G.set_bits(p + G.P.FLAGS, G.FLAG.PLAYER_CAN_HURT, false) end
 end
 
 -- The player object, or 0 when no single-player game is loaded.

@@ -401,9 +401,6 @@ local rain = { due = 0, last = nil }
 -- +60, 64 bytes each from +68, name hash at +0.
 local UNLOCK, UNLOCKS = 0x82226738, 0x82B8C294
 local REWARDS = {
-  { id = "reward_free_shopping", label = "Free shopping", what = "Everything in Impressions, Foreign Power, Friendly Fire, On Thin Ice, On the Rag, Rim Jobs, Sloppy Seconds and Branded costs nothing.",
-    names = { "srt_free_impressions", "srt_free_foreign_power", "srt_free_friendly_fire", "srt_free_on_thin_ice",
-      "srt_free_on_the_rag", "srt_free_rim_jobs", "srt_free_sloppy_seconds", "srt_free_branded" } },
   { id = "reward_bulletproof", label = "Bulletproof", what = "Bullets don't hurt you.", names = { "srt_bulletproof" } },
   { id = "reward_blastproof", label = "Explosion-proof", what = "Explosions don't hurt you.", names = { "srt_blastproof" } },
   { id = "reward_crashproof", label = "Crash-proof", what = "Car crashes don't hurt you.", names = { "srt_crashproof" } },
@@ -411,6 +408,27 @@ local REWARDS = {
   { id = "reward_gangs_forget", label = "Gangs forget fast", what = "Every gang's notoriety fades almost at once.",
     names = { "srt_carnales_forget", "srt_vice_kings_forget", "srt_rollerz_forget" } },
 }
+-- Free shopping. Walking into a store, 0x823013B8 works out its discount
+-- into 0x8370E734: the store's own (+12 of its row in the table at
+-- 0x83A09E78, which Discount unlockables add to and the save keeps) plus
+-- a second one the game adds by itself (0.3 in Sloppy Seconds on a 4%
+-- save), then calls 0x82301570. Every price is (1 - discount) x price, so a
+-- discount over 1 is a negative price. Before 2.9.3 Free shopping unlocked
+-- 8 copied Discount rows (8 popups, all Friendly Fire's) and 2.9.3's first
+-- try wrote 1 into the save's table: both went over 1. Now nothing goes in
+-- the save: while it's on, the store's discount is 1 (everything $0); and
+-- whatever it's set to, a discount over 1 is put back to 1.
+local STORE_DISCOUNT, STORE_PRICES = 0x8370E734, 0x82301570
+local function store_discount()
+  local d = read_f32(STORE_DISCOUNT)
+  if on("free_shopping") then
+    if d ~= 1 then write_f32(STORE_DISCOUNT, 1.0) end
+  elseif d > 1 then
+    write_f32(STORE_DISCOUNT, 1.0)
+    log(string.format("free shopping: a store's discount was %.2f (prices below $0); put back to 1", d))
+  end
+end
+
 local reward_queue = {}
 local function reward_known(ctx, name)
   local h = name_hash(ctx, name)
@@ -637,6 +655,8 @@ function E.setup(features)
         for _, line in ipairs(shop_lines(false)) do F.queue[#F.queue + 1] = line end
         stores.player = 0
       end },
+    { id = "free_shopping", label = "Free shopping", kind = "toggle", needs = "none", v = S("free_shopping", false),
+      help = "Everything in the stores costs $0. Nothing goes in your save: switch it off and prices are back." },
     { id = "gang_civ_cars", label = "Gangs drive ordinary cars", kind = "toggle", needs = "none", v = S("gangs_drive_ordinary_cars", false),
       help = "Gang members drive ordinary paint jobs, not their gang colours. Cars already on the road keep theirs. (Gangs drive civilian cars)",
       update = function(ctx) if F.tick % 100 == 1 then civ_apply(ctx) end end,
@@ -860,6 +880,11 @@ function E.install(menu)
     end
   end)
 
+  hook(STORE_PRICES, "free shopping", function(ctx)
+    store_discount()
+    ctx:call_original()
+  end)
+
   hook(CREW_WEAPON, "notoriety crews without guns", function(ctx)
     if on("no_guns") then return end
     ctx:call_original()
@@ -928,6 +953,7 @@ function E.after(ctx)
   taunt_now(ctx, p)
   rain_now(ctx, p)
   rewards_now(ctx)
+  store_discount()
   hood_step(ctx)
 end
 

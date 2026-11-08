@@ -28,7 +28,7 @@ local TABS = {
     "player_bodyguards",
     page("settings_unlocks", "Unlocks", "Music, collectibles and clothing, and rewards kept in your save.",
       { "unlock_music", "unlock_collectibles", "unlock_clothing", "unlock_mp_clothing", "unlock_reward_clothing",
-        "rewards_header", "reward_free_shopping", "reward_bulletproof", "reward_blastproof", "reward_crashproof",
+        "rewards_header", "reward_bulletproof", "reward_blastproof", "reward_crashproof",
         "reward_police_forget", "reward_gangs_forget" }),
     "items", "money", "respect" } },
   { "Weapons", {
@@ -55,7 +55,7 @@ local TABS = {
       { "car_free_cam", "car_cam_reset", "car_cam_reset_stopped", "car_cam_follow", "car_cam_nose", "driveby_cam", "no_entry_swing", "speed_fov" }),
     "spawn_vehicle", "remove_vehicles", "garage", "boom" } },
   { "World", {
-    "weather", "sky_type", "no_fog", "hour", "freeze_clock", "clear", "restore_traffic", "stores_24_7",
+    "weather", "sky_type", "no_fog", "hour", "freeze_clock", "clear", "restore_traffic", "stores_24_7", "free_shopping",
     page("world_people", "People", "Spawn people and crowds, what everybody does, and how gangs and police come at you.",
       { "spawn_person", "crowd_small", "crowd_big", "remove_people", "everybody", "drop", "kill_all", "gang_civ_cars", "no_guns" }),
     page("world_drops", "Drops", "Cash and weapons around you, money rain, and how often the dead drop cash.",

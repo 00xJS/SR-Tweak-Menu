@@ -1,5 +1,31 @@
 # SR Tweak Menu - changes
 
+## 2.9.4
+
+- Fixed: you could end up unable to be hurt, for good, with God mode off
+  (reported after teleporting). The menu set a bit on the player that it
+  took for the game's "something changed" flag, every time it changed one
+  of your flags: God mode, No ragdoll, Perfect aim, and the short shields of
+  the waypoint teleport and soft landing. That bit is really the game's own
+  invulnerability (what `turn_invulnerable` sets), and nothing took it off.
+  The menu now uses that bit for God mode and the shields and takes it off
+  when they end, and leaves it alone otherwise.
+- Stuck from an older version? Load your save (or restart the game) with
+  2.9.4 and you can be hurt again.
+
+## 2.9.3
+
+- Free shopping no longer brings up a string of "Friendly Fire: discount
+  when shopping for weapons" popups. It used to unlock one reward per store,
+  and each one showed the Friendly Fire popup it was copied from, so it
+  looked like the same popup coming back forever.
+- Free shopping is now a switch in World (next to Stores open 24/7), saved
+  like the other settings, and nothing goes in your save: switch it off and
+  prices are back. Kept in the save, it could make prices go below $0 (the
+  game adds its own discount on top in some stores).
+- Took Free shopping with an older version and see prices below $0? The
+  menu now keeps every store's discount at 100% at most, so they're $0.
+
 ## 2.9.2
 
 - Custom plate text takes up to 7 characters, like a real plate (was 5).

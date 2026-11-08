@@ -369,9 +369,9 @@ press("ENTER"); update(2)                         -- opens the Logic page
 assert(#MENU0.pages == 1 and MENU0.current().id == "god", "Logic page should open on God mode")
 press("ENTER"); update(2)
 assert(F.items.god.v, "god not on")
-assert((read_u32(P + 216) & 0x00100000) ~= 0, "god bit not set")
+assert((read_u32(P + 212) & 1) ~= 0, "god bit not set")
 press("ENTER"); update(2)
-assert((read_u32(P + 216) & 0x00100000) == 0, "god bit not cleared")
+assert((read_u32(P + 212) & 1) == 0, "god bit not cleared")
 press("BACKSPACE"); update(1)
 assert(#MENU0.pages == 0 and MENU0.is_open(), "Backspace should leave the page, not the menu")
 
@@ -1019,22 +1019,36 @@ do
   local dealt; c.call_original = function(self) dealt = self.fregs[1] end
   hooks[0x824470D0](c)
   assert(dealt == 0, "god mode should zero the damage")
-  assert((read_u32(P + 216) & 0x00100000) ~= 0, "god mode should set the invulnerability bit")
+  assert((read_u32(P + 212) & 1) ~= 0, "god mode should set the invulnerability bit")
   F.items.god.v = false; update(1)
-  assert((read_u32(P + 216) & 0x00100000) == 0, "god mode off should clear the invulnerability bit")
+  assert((read_u32(P + 212) & 1) == 0, "god mode off should clear the invulnerability bit")
   -- A teleport shield never leaves god mode behind, and invulnerability
   -- the menu didn't set (a mission's) is left on when the shield ends.
-  local INV = 0x00100000
+  local INV = 1
   F.shield("waypoint", true, P)
-  assert((read_u32(P + 216) & INV) ~= 0, "waypoint shield should set the bit")
+  assert((read_u32(P + 212) & INV) ~= 0, "waypoint shield should set the bit")
   F.shield("waypoint", false, P); update(1)
-  assert((read_u32(P + 216) & INV) == 0, "waypoint shield must not leave god mode on")
+  assert((read_u32(P + 212) & INV) == 0, "waypoint shield must not leave god mode on")
   F.shield("waypoint", true, P); update(F.shields.waypoint - F.tick + 1)
-  assert(F.shields.waypoint == nil and (read_u32(P + 216) & INV) == 0, "a forgotten shield ends at its limit")
-  write_u32(P + 216, read_u32(P + 216) | INV); update(1)   -- (a mission makes you invulnerable)
+  assert(F.shields.waypoint == nil and (read_u32(P + 212) & INV) == 0, "a forgotten shield ends at its limit")
+  write_u32(P + 212, read_u32(P + 212) | INV); update(1)   -- (a mission makes you invulnerable)
   F.shield("waypoint", true, P); F.shield("waypoint", false, P); update(1)
-  assert((read_u32(P + 216) & INV) ~= 0, "the mission's invulnerability should stay after a shield")
-  write_u32(P + 216, read_u32(P + 216) & ~INV & 0xFFFFFFFF); update(1)
+  assert((read_u32(P + 212) & INV) ~= 0, "the mission's invulnerability should stay after a shield")
+  write_u32(P + 212, read_u32(P + 212) & ~INV & 0xFFFFFFFF); update(1)
+  -- +212 bit 1 is the game's invulnerability, not a dirty flag: changing
+  -- other player flags (No ragdoll) must never set it, and one left on by
+  -- an older menu comes off on the next load.
+  F.items.no_ragdoll.v = true; update(2)
+  assert((read_u32(P + 216) & 0x00800000) ~= 0 and (read_u32(P + 212) & INV) == 0, "No ragdoll must not make you invulnerable")
+  F.items.no_ragdoll.v = false; update(2)
+  assert((read_u32(P + 212) & INV) == 0, "No ragdoll off must not make you invulnerable")
+  write_u32(P + 212, read_u32(P + 212) | INV); write_u32(P + 216, read_u32(P + 216) | 0x00100000)
+  write_u32(0x8309ABEC, 0); update(1); write_u32(0x8309ABEC, P); update(1)
+  assert((read_u32(P + 212) & INV) == 0 and (read_u32(P + 216) & 0x00100000) == 0, "invulnerability left on should come off on a load")
+  F.items.god.v = true; write_u32(0x8309ABEC, 0); update(1); write_u32(0x8309ABEC, P); update(1)
+  assert((read_u32(P + 212) & INV) ~= 0, "god mode is still on after a load")
+  F.items.god.v = false; update(1)
+  assert((read_u32(P + 212) & INV) == 0, "god mode off after a load clears it")
   local cheat_name, cheat_rounds
   FAKE[0x821F56C0] = function(ctx) cheat_name = read_cstr(read_u32(ctx.regs[3])); cheat_rounds = read_u32(ctx.regs[3] + 4) end
   for i, w in ipairs(F.items.give_weapon.items) do if w[2] == "NR4" then F.items.give_weapon.v = i end end
@@ -1778,6 +1792,32 @@ do
   pg = F.items.reward_bulletproof.open()
   pg.rows[1].run(make_ctx()); update(10)
   assert(unlocked == fake_hash("srt_bulletproof"), "the reward should be unlocked")
+
+  -- Free shopping: a switch, not a reward. On, the store's discount is 1
+  -- (prices $0) when the store works out its prices, and nothing is unlocked
+  -- or written to the save's table. Off, a discount over 1 (prices below $0)
+  -- is put back to 1 and one under 1 is left alone.
+  local DISC, PRICES = 0x8370E734, 0x82301570
+  assert(F.items.reward_free_shopping == nil, "free shopping is no longer a permanent reward")
+  assert(F.items.free_shopping and F.items.free_shopping.v == false, "free shopping is a switch, off by default")
+  write_f32(0x83A09E78 + 12, 0.25)
+  unlocked = nil
+  F.items.free_shopping.v = true
+  write_f32(DISC, 0.3)
+  local seen
+  c = make_ctx(); c.call_original = function() seen = read_f32(DISC) end
+  hooks[PRICES](c)
+  assert(seen and math.abs(seen - 1) < 1e-6, "free shopping: prices worked out with a discount of 1, got " .. tostring(seen))
+  write_f32(DISC, 1.3); update(1)
+  assert(math.abs(read_f32(DISC) - 1) < 1e-6, "free shopping: never over 1")
+  update(20)
+  assert(unlocked == nil, "free shopping unlocks nothing (no popups)")
+  assert(math.abs(read_f32(0x83A09E78 + 12) - 0.25) < 1e-6, "free shopping leaves the save's discounts alone")
+  F.items.free_shopping.v = false
+  write_f32(DISC, 0.3); hooks[PRICES](c)
+  assert(math.abs(seen - 0.3) < 1e-6, "off: the game's own discount stays")
+  write_f32(DISC, 1.3); hooks[PRICES](c)
+  assert(math.abs(seen - 1) < 1e-6, "off: a discount over 1 (from an old Free shopping) is capped at 1, got " .. tostring(seen))
 
   -- Money rain: bills on foot.
   local before = 0

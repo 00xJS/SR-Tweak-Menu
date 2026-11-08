@@ -56,8 +56,8 @@ pages; every row has a help line in the menu.
 - **Bodyguards:** Spawn bodyguard, Character homie group and Spawn character
   homie, Bodyguard squad (4), Dismiss all homies, Homie limit (1 to 10)
 - **Unlocks:** all music, all collectibles, all clothing, multiplayer
-  clothing, reward clothing; rewards kept in your save (Free shopping,
-  Bulletproof, Explosion-proof, Crash-proof, Police forget fast, Gangs forget
+  clothing, reward clothing; rewards kept in your save (Bulletproof,
+  Explosion-proof, Crash-proof, Police forget fast, Gangs forget
   fast)
 - **Items:** food (Chicken Bazooms, The Fist, The Twins, Big Swallow) and
   drugs and drink (Spliff, Blunt, Pipe, Bong, 40 oz., Gin N' Juice, Cognac,
@@ -98,7 +98,7 @@ pages; every row has a help line in the menu.
 
 ### World
 - Weather, Sky, No fog, Time of day, Freeze time, Clear streets, Restore
-  streets, Stores open 24/7
+  streets, Stores open 24/7, Free shopping
 - **People:** Spawn person (188), Spawn 10 random people, Spawn a crowd (40),
   Remove spawned people, Everybody... (dance, pose and more), Ragdoll all
   NPCs, Kill everyone, Gangs drive ordinary cars, Gangs and police without

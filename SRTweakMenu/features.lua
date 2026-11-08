@@ -2121,11 +2121,11 @@ function F.update(ctx)
     local managed = G.FLAG.PERFECT_AIM | G.FLAG.NO_RAGDOLL | G.FLAG.NO_FLINCH
     local flags = read_u32(p + G.P.FLAGS)
     local nf = (flags & ~managed & 0xFFFFFFFF) | pbits
-    if nf ~= flags then write_u32(p + G.P.FLAGS, nf); write_u32(p + G.P.DIRTY, read_u32(p + G.P.DIRTY) | 1) end
+    if nf ~= flags then write_u32(p + G.P.FLAGS, nf) end
     local m212 = G.FLAG212.NO_EXPLOSION_FLING | G.FLAG212.NO_KNEECAP
-    local w212 = read_u32(p + G.P.DIRTY)
+    local w212 = read_u32(p + G.P.FLAGS2)
     local n212 = (w212 & ~m212 & 0xFFFFFFFF) | p212
-    if n212 ~= w212 then write_u32(p + G.P.DIRTY, n212) end
+    if n212 ~= w212 then write_u32(p + G.P.FLAGS2, n212) end
   end
   -- One queued script call and one queued person per update.
   if #F.queue > 0 and p ~= 0 then G.script(ctx, table.remove(F.queue, 1)) end
@@ -8050,7 +8050,7 @@ local we_set = false
 -- shows up uninvited can be traced (wml.log, "invulnerable:").
 local bit_seen = nil
 local function note_bit(p, by)
-  local has = G.has_bits(p + G.P.FLAGS, G.FLAG.INVULNERABLE)
+  local has = G.invulnerable(p)
   if has ~= bit_seen then
     local names = {}
     for name, until_tick in pairs(F.shields) do names[#names + 1] = string.format("%s(%ds)", name, (until_tick - F.tick) // 50) end
@@ -8061,15 +8061,30 @@ local function note_bit(p, by)
   end
 end
 F.note_invulnerable = note_bit
+local stuck_checked = 0
 function F.sync_invulnerable(p)
-  if p == 0 then bit_seen = nil return end
+  if p == 0 then bit_seen, stuck_checked = nil, 0 return end
+  -- Menus before 2.9.4 set +212 bit 1 as a "dirty flag" with every player
+  -- flag change (No ragdoll, Perfect aim, God mode, the teleport and
+  -- landing shields), and that bit is the game's invulnerability: it never
+  -- came off. Once for each player object (a load), outside cutscenes,
+  -- it's taken off: nothing the game runs on a load sets it. (God mode or a
+  -- shield puts its own back just below, as the menu's.)
+  if p ~= stuck_checked and not G.in_cutscene() then
+    stuck_checked = p
+    we_set = false
+    if G.invulnerable(p) then
+      G.set_invulnerable(p, false)
+      wml.log("invulnerable: was on when the game loaded (menus before 2.9.4 left it on); taken off")
+    end
+  end
   note_bit(p, "the game or another mod")
   -- A shield lasts until it's let go, or its time limit at most.
   for name, until_tick in pairs(F.shields) do
     if F.tick >= until_tick then F.shields[name] = nil end
   end
   local want = F.on("god") or next(F.shields) ~= nil
-  local has = G.has_bits(p + G.P.FLAGS, G.FLAG.INVULNERABLE)
+  local has = G.invulnerable(p)
   -- The other way the game makes you unhurtable: every hit is multiplied
   -- by human+2068 (1 normally). Walking into an activity's start sets it to
   -- 0 until the activity ends; teleporting away (or changing model) before
@@ -8084,9 +8099,9 @@ function F.sync_invulnerable(p)
   if want then
     -- (already on - a mission's, the trainer's: it stays theirs, and isn't
     -- taken off when the shield ends)
-    if not has then G.player_flag(p, G.FLAG.INVULNERABLE, true); we_set = true end
+    if not has then G.set_invulnerable(p, true); we_set = true end
   elseif we_set then
-    if has then G.player_flag(p, G.FLAG.INVULNERABLE, false) end
+    if has then G.set_invulnerable(p, false) end
     we_set = false
   end
   note_bit(p, "the menu")
