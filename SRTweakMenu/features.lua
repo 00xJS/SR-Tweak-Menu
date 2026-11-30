@@ -1501,7 +1501,7 @@ do
     local items = { { 0, "Default" } }
     for k, opt in ipairs(part[5]) do items[#items + 1] = { k, opt[1] } end
     local row = { id = "move_part_" .. part[1], label = part[2], kind = "list", items = items, part = part[1],
-      v = (F.move_parts[part[1]] or 0) + 1, needs = "player",
+      v = math.min(F.move_parts[part[1]] or 0, #part[5]) + 1, needs = "player",
       run = function(ctx, p, _, it)
         F.move_parts[part[1]] = it.items[it.v][1]
         F.save_movement()
@@ -6531,7 +6531,7 @@ do
   if file then
     local hex = (file:read("*a") or ""):match("^%s*(%x+)")
     file:close()
-    if hex and #hex >= 2 and #hex % 2 == 0 then
+    if hex and #hex >= 2 and #hex % 2 == 0 and #hex <= 1024 then   -- 512 bytes: the most read_outfit keeps, and what the buffer holds
       F.model.outfit = hex:gsub("%x%x", function(b) return string.char(tonumber(b, 16)) end)
     end
   end
@@ -6552,7 +6552,7 @@ local function last_outfit()
   if not file then return nil end
   local hex = (file:read("*a") or ""):match("^%s*(%x+)")
   file:close()
-  if not hex or #hex < 2 or #hex % 2 ~= 0 then return nil end
+  if not hex or #hex < 2 or #hex % 2 ~= 0 or #hex > 1024 then return nil end
   return (hex:gsub("%x%x", function(b) return string.char(tonumber(b, 16)) end))
 end
 

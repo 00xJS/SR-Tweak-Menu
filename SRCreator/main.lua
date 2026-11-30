@@ -372,7 +372,9 @@ local function load_build(ctx, n)
   local count = 0
   for line in f:lines() do
     local key, x, y, z, yaw, pitch, roll = line:match("^([%w_]+) (%S+) (%S+) (%S+) (%S+) (%S+) (%S+)")
-    local k = key and PIECE[key] and free_slot(key)
+    -- A line with a field that isn't a number is skipped (math.rad(nil) would stop the load halfway).
+    local numbers = tonumber(x) and tonumber(y) and tonumber(z) and tonumber(yaw) and tonumber(pitch) and tonumber(roll)
+    local k = numbers and key and PIECE[key] and free_slot(key)
     if k and held and k == held.k then k = nil end
     if k and set_kind(ctx, SLOTS[k], key) then
       local e = { k = k, pos = { tonumber(x), tonumber(y), tonumber(z) }, yaw = math.rad(tonumber(yaw)),
