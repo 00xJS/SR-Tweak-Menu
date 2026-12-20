@@ -639,10 +639,36 @@ end
 -- the first thing run is a definition of _ALERT: without it a bad string
 -- could take the interpreter down. Code that yields (delay, teleport with
 -- a chunk name) must be wrapped in a global and started with thread_new.
+--
+-- The game publishes its Lua state before the world is up, so scripts asked
+-- for before then (the saved voice, shops open at night) are held and run by
+-- G.release_scripts once the world is ready. That moment is also published
+-- for other mods (snapshot.lua, docs/snapshot-handshake.md).
 local alert_defined = false
+local held = {}
+G.scripts_ready = false
+function G.world_ready()
+  return read_u32(G.LUA_STATE) ~= 0 and G.player() ~= 0 and not G.in_front_end()
+end
+function G.release_scripts(ctx)
+  local ready = G.world_ready()
+  if not ready then
+    -- A new game or load: the next world starts held again.
+    if G.scripts_ready then alert_defined = false end
+    G.scripts_ready = false
+    return false
+  end
+  G.scripts_ready = true
+  while #held > 0 do G.script(ctx, table.remove(held, 1)) end
+  return true
+end
 function G.script(ctx, code)
   local L = read_u32(G.LUA_STATE)
   if L == 0 then return false end
+  if not G.scripts_ready then
+    if #held < 64 then held[#held + 1] = code end
+    return true
+  end
   if not alert_defined then
     alert_defined = true
     G.call(ctx, G.LUA_DOSTRING, { L, G.cstr(ctx, 'rawset(_UGGlobals, "_ALERT", function(m) message("Script error: " .. tostring(m), 5) end)', 1) })

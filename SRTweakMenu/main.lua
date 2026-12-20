@@ -43,6 +43,7 @@ MYPLACES.install(MENU)
 local WAYPOINT = require("waypoint")
 local HOMIES = require("homies")
 local FREECAM = require("freecam")
+local SNAPSHOT = require("snapshot")
 require("tribal_hud").enabled = function() return F.on("tribal_hud") or (F.enabled and require("hud_settings").preview ~= nil) end
 require("tribal_hud").input = function() return not MENU.is_open() and FREECAM.pad or {} end
 F.items.tribal_hud.change = function(ctx, p, v, it)
@@ -444,6 +445,7 @@ G.hook(G.UPDATE, function(ctx)
   ctx:call_original()
   tick = tick + 1
   last_update = os.clock()
+  G.release_scripts(ctx)          -- scripts held until the world is up
   MENU.input(ctx, tick)
   F.set_menu_open(MENU.is_open())
   F.update(ctx)
@@ -504,12 +506,22 @@ G.hook(G.UPDATE, function(ctx)
   end
   update_noclip(ctx, G.player())
   update_effects(G.player())
+  -- Snapshot's shortcut while our free camera is on: ours steps aside, so
+  -- the next press opens Snapshot (it won't open over a camera in mode 5).
+  if FREECAM.on and SNAPSHOT.shortcut(FREECAM.pad.buttons) then
+    FREECAM.exit(ctx)
+    F.items.free_cam.v = false
+    G.hud("Free camera off: press again for Snapshot")
+  elseif not FREECAM.on then
+    SNAPSHOT.shortcut(FREECAM.pad.buttons)   -- (keeps its pressed state current)
+  end
   -- The free camera last, after everything that moves the game's camera.
   if not FREECAM.update(ctx, MENU.is_open()) and F.items.free_cam.v then
     F.items.free_cam.v = false
     G.hud(FREECAM.why or "Free camera off")
   end
   if FREECAM.on then F.items.cam_mode.v = FREECAM.mode end   -- Enter / A switches to the shot
+  SNAPSHOT.publish(G.scripts_ready, FREECAM.on or FREECAM.orbiting)
   WAYPOINT.god = function() return F.on("god") end
   WAYPOINT.shield = function(on, p) F.shield("waypoint", on, p) end
   WAYPOINT.on_teleport = function() F.last_teleport = { "waypoint", F.tick } end
