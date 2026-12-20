@@ -413,6 +413,26 @@ local MIN_WAIT, DEVICE_WAIT, GIVE_UP, TRIGGER_PRESSED = 0.3, 1.0, 15, 128
 -- phase 0 waiting for the main menu, 1 on the load screen, 2 done
 local ls = { phase = 0, since = nil, asked_device = false, cancelled = false, pad_before = 0, triggers_before = false }
 
+-- A file marks an automatic load in progress: if the game never got into play
+-- (a crash or hang on the way), the next launch stays on the menu.
+ls.pending = wml.mod_folder .. "/autoload.pending"
+function ls.mark_load(pick)
+  local f = io.open(ls.pending, "w")
+  if not f then return false end
+  local ok = f:write(tostring(pick))
+  return f:close() and ok
+end
+
+-- 822BCDD8: only case 4 accepts a load. The first call tests the
+-- blocking dialog, the second is the native confirm-input gate.
+function ls.ready(ctx)
+  if game_state() ~= STATE_FRONT_END or read_u32(FRONT_END_SCREEN) ~= LOAD_SCREEN
+      or read_u32(LOAD_STEP) ~= 4 or read_u32(SAVE_CONTEXT) ~= 0
+      or read_u32(DEVICE) == 0xFFFFFFFF or read_u8(LOADING) ~= 0 then return false end
+  return (G.call(ctx, 0x8229B898, { 0x8281E1B0 }) & 255) == 0
+     and (G.call(ctx, 0x82288750) & 255) ~= 0
+end
+
 local function main_menu_idle()
   if game_state() ~= STATE_FRONT_END or read_u32(G.FRONT_END) ~= 0xFFFFFFFF then return false end
   if read_u32(G.MENU_A) ~= MAIN_MENU_SCREEN or read_u8(USER) == 0xFF then return false end
@@ -444,6 +464,13 @@ local function install_startup(skip_intro, load_last)
     end)
   end
   if not load_last then return end
+  local prior = io.open(ls.pending, "r")
+  if prior then
+    prior:close()
+    os.remove(ls.pending)
+    wml.log("juiced: previous automatic load interrupted; manual load this launch")
+    return
+  end
   local cancel_key = key_setting("load_cancel_key", "SHIFT")
 
   -- While the main menu waits, any key, mouse button, pad button or
@@ -494,25 +521,43 @@ local function install_startup(skip_intro, load_last)
 
   hook(LIST_INPUT, "load last save (load list)", function(ctx)
     if ls.phase == 1 then
+      if now() - ls.since > GIVE_UP then
+        ls.phase = 2
+        log("juiced: load last save timed out, leaving it to the player")
+        return ctx:call_original()
+      end
       local pick = newest_save()
-      if pick then
+      if not pick or not ls.ready(ctx) then
+        ls.candidate = nil
+        return ctx:call_original()
+      end
+      -- (the same newest save on two checks in a row before loading it)
+      local candidate = tostring(pick) .. "/" .. read_u32(SAVE_COUNT)
+      if ls.candidate ~= candidate then
+        ls.candidate = candidate
+        return ctx:call_original()
+      end
+      ls.phase = 2 -- disarm before entering the game, including nested input
+      if not ls.mark_load(pick) then
+        log("juiced: cannot record the automatic load, leaving it to the player")
+        return ctx:call_original()
+      end
+      do
         local args = {}
         for i = 3, 10 do args[i] = ctx:r(i) end
         write_u32(SAVE_CONTEXT, 0); write_u32(PICKED, pick); write_u8(LOADING, 1)
         ctx:set_r(3, 1)
         ctx:call(LOAD_SAVE)
-        ls.phase = 2
         if (ctx:r(3) & 0xFF) ~= 0 then
+          ls.monitor = true
           log("juiced: loading save " .. pick)
           ctx:call(LEAVE_FRONT_END)
           return
         end
+        os.remove(ls.pending)
         log("juiced: the load failed, leaving it to the player")
         write_u8(LOADING, 0)
         for i = 3, 10 do ctx:set_r(i, args[i]) end
-      elseif now() - ls.since > GIVE_UP then
-        ls.phase = 2
-        log("juiced: load last save found no save")
       end
     end
     ctx:call_original()
@@ -982,6 +1027,16 @@ function J.after(ctx)
     G.hud("Untick the old SR Juiced mod in the mod loader: SR Tweak Menu has it built in")
   end
   startup_after(ctx)
+  if ls.monitor then
+    if game_state() == STATE_GAME and G.player() ~= 0 and not G.in_front_end() and not G.screen_up() then
+      ls.stable = (ls.stable or 0) + 1
+      if ls.stable >= 120 then
+        ls.monitor = false
+        os.remove(ls.pending)
+        log("juiced: automatic load reached play")
+      end
+    else ls.stable = 0 end
+  end
   quicksave_after(ctx)
   if J.reload_pressed then
     J.reload_pressed = false

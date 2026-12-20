@@ -5577,10 +5577,48 @@ function F.randomize_clothes(ctx, p, cats)
 end
 
 -- Sliders: a set's, basic then advanced, like the creator.
+-- Which of the game's sliders (0 on, 36 bytes each at G.MORPHS: +8 its set, +24 its place in a
+-- record's slider array) is the menu's n-th. The game numbers them in file order, and a mod that
+-- adds sliders to a set moves every later one along: Saints Reborn character puts 11 at the end of
+-- Body, so the 68th was Body Type, not Hair. So they're matched by set and by place in it, the sets
+-- in the order they come. If the sets don't match up, nothing is written rather than the wrong one.
+local slider_map = { count = -1 }
+local function slider_info(n)
+  local count = read_u32(G.MORPH_COUNT)
+  if count ~= slider_map.count then
+    slider_map = { count = count }
+    if count > 0 and count <= 128 then
+      local order, rows = {}, {}
+      for i = 0, count - 1 do
+        local set = read_u32(G.MORPHS + i * 36 + 8)
+        if not rows[set] then rows[set] = {}; order[#order + 1] = set end
+        rows[set][#rows[set] + 1] = i
+      end
+      local sets, which, rank = 0, {}, {}
+      for _, s in ipairs(CUSTOM.sliders) do
+        if not which[s[1]] then sets = sets + 1; which[s[1]] = sets end
+      end
+      if sets == #order then
+        for m, s in ipairs(CUSTOM.sliders) do
+          rank[s[1]] = (rank[s[1]] or 0) + 1
+          slider_map[m] = rows[order[which[s[1]]]][rank[s[1]]]
+        end
+      elseif count == #CUSTOM.sliders then
+        for m in ipairs(CUSTOM.sliders) do slider_map[m] = m - 1 end
+      end
+      local hair
+      for m, s in ipairs(CUSTOM.sliders) do if s[1] == "Hair" then hair = slider_map[m] end end
+      wml.log(string.format("sliders: %d in the game (%d sets), %d in the menu; Hair Length is the game's %s",
+        count, #order, #CUSTOM.sliders, hair and tostring(hair + 1) or "- (not matched)"))
+    end
+  end
+  return slider_map[n]
+end
 local function slider_addr(p, n)
   local record = record_of(p)
-  if not record or n < 1 or n > read_u32(G.MORPH_COUNT) then return nil end
-  local index = read_u32(G.MORPHS + (n - 1) * 36 + 24)
+  local i = slider_info(n)
+  if not record or not i then return nil end
+  local index = read_u32(G.MORPHS + i * 36 + 24)
   local sliders = read_u32(record + 4)
   if not G.pointer_ok(sliders) or index > 127 then return nil end
   return sliders + index * 12 + 4
