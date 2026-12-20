@@ -26,6 +26,19 @@ local EXTRAS = require("extras")
 EXTRAS.setup(F)
 local SKINS = require("skins")
 SKINS.setup(F)
+-- Bullet Time, after itsMJQ (bullet_time.lua, afterimage.lua): loaded guarded, so a fault
+-- there leaves only its rows out and the menu starts.
+local BT
+do
+  local ok, mod = pcall(require, "bullet_time")
+  if ok and type(mod) == "table" then
+    local okS, err = pcall(mod.setup, F)
+    if okS then BT = mod else wml.log("Bullet Time: couldn't add its rows: " .. tostring(err)) end
+  else
+    wml.log("Bullet Time: couldn't load: " .. tostring(mod))
+  end
+end
+F.BT = BT
 -- Saved places on the Teleport tab (myplaces.lua).
 local MYPLACES = require("myplaces")
 MYPLACES.setup(F)
@@ -214,6 +227,11 @@ local function update_effects(p)
   -- Exhaustion below red; both are submitted before every native/custom
   -- HUD element. Never draw either vignette in the foreground menu pass.
   for _,op in ipairs(health_ops) do list[#list+1]=op end
+  -- Bullet Time's look and meter, over the screen effects and under the HUD.
+  if BT and show then
+    local okB, err = pcall(BT.ops, list)
+    if not okB and not fx.bt_failed then fx.bt_failed = true; wml.log("Bullet Time: drawing failed: " .. tostring(err)) end
+  end
   UI.overlay = #list > 0 and list or nil
 end
 F.fx = fx
@@ -314,6 +332,11 @@ G.hook(G.INPUT_GET_STATE, function(ctx)
   -- D-pad taunts (multiplayer style) and the Multiplayer Pimp Slap's LT.
   local mine = F.pad_take and F.pad_take(buttons, read_u8(state + 6)) or 0
   if mine ~= 0 then hide = hide | mine end
+  -- Bullet Time's button (right stick click) is kept from the game while its row is on.
+  if BT then
+    local okB, bits = pcall(BT.pad, buttons)
+    if okB and bits ~= 0 then hide = hide | bits end
+  end
   if hide ~= 0 or (replay or 0) ~= 0 then
     -- The menu combo's D-pad press, or buttons still held from the menu.
     write_u16(state + 4, ((buttons & ~hide) | (replay or 0)) & 0xFFFF)
@@ -399,6 +422,8 @@ G.hook(G.TAKE_DAMAGE, function(ctx)
   -- A kill by you: the line the character you're playing as says.
   if alive and read_f32(victim + G.P.HEALTH) <= 0 then F.character_line("combat - congratulate self", 250) end
   if alive then F.saints_hit(ctx, p0, victim, read_f32(victim + G.P.HEALTH) <= 0) end
+  -- Bullet Time's meter: a kill by you refills it, a headshot (a hit asking 600 or more) more.
+  if alive and BT and read_f32(victim + G.P.HEALTH) <= 0 then pcall(BT.note_kill, asked) end
 end)
 
 -- --------------------------------------------------------- vehicle god mode
@@ -551,6 +576,12 @@ G.hook(G.UPDATE, function(ctx)
   local ex, ez = 0, 0
   if run_mult ~= 1 and enabled and F.items.run.v and speed >= walk_speed then
     ex, ez = dx * (run_mult - 1), dz * (run_mult - 1)
+  end
+  -- Bullet Time's Your speed: you a little faster than the slowed world, the same nudge along
+  -- your own movement (1 when it isn't running).
+  local boost = BT and BT.player_boost or 1
+  if boost > 1.001 and speed > 0.2 then
+    ex, ez = ex + dx * (boost - 1), ez + dz * (boost - 1)
   end
   -- Soft landing: the game measures a fall from the position saved at +404.
   -- Keeping it at the current position means every landing counts as a
