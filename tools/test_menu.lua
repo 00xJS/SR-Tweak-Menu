@@ -513,6 +513,17 @@ assert((read_u32(V + 53980) & 0x02000000) ~= 0, "row off took away bulletproof g
 put_in_vehicle(false); update(2)
 assert((read_u32(V + 53980) & 0x02000000) ~= 0, "getting out took away bulletproof glass the game had set")
 write_u32(V + 53980, read_u32(V + 53980) & ~0x02000000 & 0xFFFFFFFF)
+-- Extra top speed: leaving the car (row still on) gives the car its own speed
+-- back; switching the row off on foot does the same for the car you left.
+do
+  local E, BIT = ENGINE + G.ENGINE.EXTRA_TOP_SPEED, G.ENGINE_FLAG_EXTRA_SPEED
+  put_in_vehicle(true); F.items.max_speed.v = 100; update(2)
+  assert(read_f32(E) > 0 and (read_u8(ENGINE + G.ENGINE.FLAGS) & BIT) ~= 0, "extra top speed not applied")
+  put_in_vehicle(false); update(2)
+  assert(read_f32(E) == 0 and (read_u8(ENGINE + G.ENGINE.FLAGS) & BIT) == 0, "the car left behind kept extra top speed")
+  put_in_vehicle(true); update(2); put_in_vehicle(false); F.items.max_speed.v = 0; update(2)
+  assert(read_f32(E) == 0 and (read_u8(ENGINE + G.ENGINE.FLAGS) & BIT) == 0, "row off on foot left the car boosted")
+end
 -- The same for the player: a mission's never-ragdoll stays with No ragdoll off.
 do
   local NR = G.FLAG.NO_RAGDOLL

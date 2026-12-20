@@ -2147,15 +2147,24 @@ function F.update(ctx)
       if it.bits then G.set_bits(it.bits[1], it.bits[2], true) end
       if it.float then write_f32(it.float, it.v) end
       if it.update then safe(it, it.update, ctx, p, v, it) end
-      was_active[it.id] = { p = p, v = v }
-    elseif was_active[it.id] and not on then
-      -- Switched off (or back to default): put things back once.
+      was_active[it.id] = { p = p, v = v, h = h }
+    elseif on and was_active[it.id] and it.needs == "vehicle" and was_active[it.id].v ~= v then
+      -- Still on, but out of that car (or in another): the car left behind
+      -- gets its own values back, so traffic driving it off isn't boosted.
       local w = was_active[it.id]
       was_active[it.id] = nil
+      if it.off and w.v ~= 0 and G.vehicle_alive(w.v, w.h or 0) then safe(it, it.off, ctx, p, w.v, it) end
+    elseif was_active[it.id] and not on then
+      -- Switched off (or back to default): put things back once, on the car
+      -- it was used on if you're out of it now and it's still there.
+      local w = was_active[it.id]
+      was_active[it.id] = nil
+      local ov = v
+      if ov == 0 and w.v ~= 0 and G.vehicle_alive(w.v, w.h or 0) then ov = w.v end
       if it.byte then write_u8(it.byte[1], it.byte[3]) end
       if it.bits then G.set_bits(it.bits[1], it.bits[2], false) end
       if it.float then write_f32(it.float, it.default) end
-      if it.off then safe(it, it.off, ctx, p, v, it) end
+      if it.off then safe(it, it.off, ctx, p, ov, it) end
     end
   end
   if F.debug and F.tick % 250 == 0 and p ~= 0 then
