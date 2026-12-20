@@ -1,7 +1,7 @@
 -- SR Tweak Menu - Bullet Time (ported from itsMJQ's 2.6.150: his bullet_time.lua look and the
 -- slow motion driver from his GTA aim add-on, cut down to what runs without that add-on).
 --
--- Slow motion on a key (F10) or a pad button (right stick click), on foot or at the wheel. The
+-- Slow motion on a key (Insert; F10 is Saints Reborn's own frame rate cap) or a pad button (right stick click), on foot or at the wheel. The
 -- engine divides every frame time by the float at G.TIME_DIV (1.0 normally), so 1 / speed slows
 -- the whole game. A meter drains while it runs (one full meter lasts bt_seconds of real time) and
 -- refills while it doesn't; kills by you refill it, headshots more, and while it runs only
@@ -42,7 +42,7 @@ local function S(name, default)
   if ok and v ~= nil then return v end
   return default
 end
-M.KEY = tostring(S("bullet_time_key", "F10"))
+M.KEY = tostring(S("bullet_time_key", "INSERT"))
 if M.KEY == "" or M.KEY:lower() == "none" then M.KEY = nil end
 -- The pad button (mod.ini bullet_time_pad, a menu-style combo such as RS or LB+RS), read the
 -- first time it's needed (menu.lua is loaded by then).

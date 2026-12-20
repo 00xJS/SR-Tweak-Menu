@@ -38,7 +38,7 @@ local TABS = {
     page("weapons_aiming", "Aiming & switching", "Aim style (Precise Aim, Fine Aim) and its camera, the aim button, turning while aiming, and weapon switch.",
       { "aim_style", "aim_camera_page", "fine_aim_zoom", "fine_aim_spread", "aim_button", "precise_turning", "precise_aim_turn",
         "precise_stick_deadzone", "fine_aim_turn", "weapon_switch", "weapon_dpad", "weapon_tap" }),
-    page("weapons_bullet_time", "Bullet Time", "Slow motion on F10 or right stick click, its meter, and its looks (each its own switch).",
+    page("weapons_bullet_time", "Bullet Time", "Slow motion on Insert or right stick click, its meter, and its looks (each its own switch).",
       { "bullet_time", "bt_speed", "bt_seconds", "bt_infinite", "bt_kills_only", "bt_hide_meter", "bt_player_speed",
         "bt_quick_moves", "bt_drive", "bt_colour", "bt_vignette", "bt_flash", "bt_focus", "bt_trails", "bt_glows",
         "bt_afterimages" }),

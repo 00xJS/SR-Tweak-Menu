@@ -2072,7 +2072,7 @@ do
   print("mission waypoint, theater and Forgive and Forget teleports: shield released OK")
 end
 
--- Bullet Time (bullet_time.lua, after itsMJQ): F10 slows the world, the meter drains and refills,
+-- Bullet Time (bullet_time.lua, after itsMJQ): Insert slows the world, the meter drains and refills,
 -- kills give time back, each look is its own row and the game's values come back after.
 do
   local BT = F.BT
@@ -2088,13 +2088,13 @@ do
   local function step(n) for _ = 1, n or 1 do now = now + 0.05; update(1) end end
   local DIV, SAT, FEED, ON_FEED, ON_GLOWS = 0x827AA6D4, 0x827D6C0C, 0x838B4B84, 0x838B4B8D, 0x838B4B8C
   write_f32(DIV, 1.0); write_f32(SAT, 1.0); write_f32(FEED, 0.2); write_u8(ON_FEED, 0); write_u8(ON_GLOWS, 0)
-  keys_down.F10 = true; update(1); keys_down.F10 = nil
-  assert(not BT.sm.active, "F10 does nothing with the row off")
+  keys_down.INSERT = true; update(1); keys_down.INSERT = nil
+  assert(not BT.sm.active, "Insert does nothing with the row off")
   write_f32(P + G.P.HEALTH, 400)
   F.items.bullet_time.v = true; step(2)
-  assert(taken.F10, "F10 kept from the game while the row is on")
-  keys_down.F10 = true; step(1); keys_down.F10 = nil; step(40)
-  assert(BT.sm.active, "F10 starts it")
+  assert(taken.INSERT, "Insert kept from the game while the row is on")
+  keys_down.INSERT = true; step(1); keys_down.INSERT = nil; step(40)
+  assert(BT.sm.active, "Insert starts it")
   local div = read_f32(DIV)
   assert(div > 1.8 and div < 2.2, "the world at half speed (divider " .. div .. ")")
   assert(BT.sm.meter < 0.85 and BT.sm.meter > 0.7, "the meter drains (" .. BT.sm.meter .. ")")
@@ -2127,12 +2127,12 @@ do
   div = read_f32(DIV)
   assert(div > 1.5 and div < 2.5, "slowed again once the menu closes (" .. div .. ")")
   F.items.freeze_world.v = false
-  -- F10 again: it ends, the world and the look come back
-  keys_down.F10 = true; step(1); keys_down.F10 = nil; step(60)
+  -- Insert again: it ends, the world and the look come back
+  keys_down.INSERT = true; step(1); keys_down.INSERT = nil; step(60)
   assert(not BT.sm.active and read_f32(DIV) == 1.0, "ended, the world at normal speed")
   assert(math.abs(read_f32(SAT) - 1.0) < 1e-6, "the game's colour back")
   -- the row off mid-run: everything back at once
-  keys_down.F10 = true; step(1); keys_down.F10 = nil; step(10)
+  keys_down.INSERT = true; step(1); keys_down.INSERT = nil; step(10)
   assert(BT.sm.active, "started again")
   -- Afterimages and Quicker moves hook the character draw and the animation step when first used
   F.items.bt_afterimages.v = true; F.items.bt_quick_moves.v = true; F.items.bt_player_speed.v = 1.6; step(5)
@@ -2142,11 +2142,11 @@ do
   F.items.bt_afterimages.v = false; F.items.bt_quick_moves.v = false; F.items.bt_player_speed.v = 1
   F.items.bullet_time.v = false; step(1)
   assert(BT.player_boost == 1, "Your speed back off")
-  assert(not BT.sm.active and read_f32(DIV) == 1.0 and not taken.F10, "off mid-run: speed and key back")
+  assert(not BT.sm.active and read_f32(DIV) == 1.0 and not taken.INSERT, "off mid-run: speed and key back")
   assert(math.abs(read_f32(SAT) - 1.0) < 1e-6, "off mid-run: colour back")
   F.items.bt_colour.v = false; F.items.bt_vignette.v = false
   BT.clock = os.clock
-  print("bullet time: F10, meter, headshot refill, looks on their own rows, freeze world and restore OK")
+  print("bullet time: Insert, meter, headshot refill, looks on their own rows, freeze world and restore OK")
 end
 
 print("OK")
