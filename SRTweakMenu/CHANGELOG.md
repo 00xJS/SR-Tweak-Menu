@@ -1,5 +1,50 @@
 # SR Tweak Menu - changes
 
+## 2.10.0
+
+New, from itsMJQ's 2.6.150 (each off until you switch it on):
+
+- Weapons > Bullet Time: slow motion on Insert or right stick click, on foot
+  or driving. A meter drains while it runs; kills refill it, headshots more.
+  World speed, meter length, your speed, quicker moves and each look (golden
+  colour, vignette, start flash, depth of field, afterimages, motion trails,
+  game glows) are their own rows. Motion trails and game glows can make
+  lights flash, so they're separate. Not F10: that is Saints Reborn's own
+  frame rate cap.
+- Weapons: Bullet trails (each shot near you drawn as a round with a smoke
+  trail) and Bullet force with its strength (guns push bodies and loose
+  objects harder).
+- World > People: Burn everyone and Explode everyone, next to Kill everyone.
+  Homies, anyone within 7 m of a homie and story characters are left out.
+- Teleport: Teleport to mission waypoint (right on a mission's marker, roofs
+  and bridges too; shows once the marker has stayed put for two seconds),
+  and pages for the Theaters and Forgive and Forget.
+- With Ricsow's Snapshot photo mode installed, Visual > Free camera shows a
+  row naming its controls, and the two cameras never run together. Game
+  scripts asked for during loading now wait until the world is ready (see
+  docs/snapshot-handshake.md).
+
+Fixed:
+
+- The menu no longer takes away protection the game gave: a mission's
+  armoured, bulletproof or never-flat car keeps it when you sit in it, and a
+  mission's never-ragdoll or no-flinch on you stays. Only what the menu
+  switched on comes off again (as with invulnerability in 2.9.4).
+- Extra top speed (and other car rows) no longer stay on a car you get out
+  of, so traffic driving it off isn't boosted.
+- The 2.9.4 clean-up of stuck invulnerability runs only after a load, so a
+  model change mid-mission keeps the mission's invulnerability.
+- A failing HUD or reaction note can no longer stop a hit from landing.
+- Hair length works again with Saints Reborn's own character mod installed
+  (sliders matched by set), and Randomize look leaves its sliders alone
+  (from itsMJQ).
+- Load last save waits until the load screen is ready, gives up after 15 s,
+  and if an automatic load never reached the game, the next start stays on
+  the main menu (from itsMJQ, fixed for Saints Reborn).
+- Gangs drive ordinary cars could do nothing for a whole session if it first
+  ran while the game was still loading.
+- The free camera won't start while SR Creator's build camera flies.
+
 ## 2.9.4
 
 - Fixed: you could end up unable to be hurt, for good, with God mode off
