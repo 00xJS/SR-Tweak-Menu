@@ -222,6 +222,15 @@ function UI.retry()
 end
 G.hook(PASS_2D, function(ctx)
   ctx:call_original()
+  -- Things in the world drawn flat over it (features.lua sets UI.world: bullet trails),
+  -- under the HUD previews and the menu.
+  if UI.world and UI.ok then
+    local ok, err = pcall(function()
+      if not UI.bitmap_ready(UI.bitmap(ctx, "px_swatch_color")) then return end
+      UI.draw(ctx, UI.world)
+    end)
+    if not ok then wml.log("bullet trails: drawing failed: " .. tostring(err)); UI.world = nil end
+  end
   if UI.ok and UI.preview then
     local ok,err=pcall(UI.draw,ctx,UI.preview)
     if not ok then UI.preview=nil;wml.log('HUD placement preview: '..tostring(err)) end

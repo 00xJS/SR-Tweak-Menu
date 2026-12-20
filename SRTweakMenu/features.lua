@@ -748,6 +748,14 @@ category("Weapons", {
     help = "Enemies you kill are thrown further.",
     update = function() F.harder_hits(true) end,
     off = function() F.harder_hits(false) end },
+  { id = "bullet_trails", label = "Bullet trails", kind = "toggle", needs = "none", v = S("bullet_trails", false),
+    help = "Every shot fired near you is drawn: a round flying from the gun to where it hit, with a thin smoke trail that lingers a moment.",
+    off = function() F.mod("bullet_trails").clear(); F.world_draw(nil) end },
+  { id = "bullet_force", label = "Bullet force", kind = "toggle", needs = "none", v = S("bullet_force_on", false),
+    help = "Bullets push harder: bodies are shoved by the shot that drops them (a shotgun throws them) and every gun knocks loose objects about. Off puts the game's own back." },
+  { id = "bullet_force_level", label = "Bullet force strength", kind = "value", needs = "none", default = 1, min = 0.5, max = 3, step = 0.5,
+    v = tonumber(S("bullet_force", 1)) or 1, fmt = function(v) return string.format("%.1fx", v) end,
+    help = "With Bullet force on: how much harder than the game's own each gun's push is scaled (1 = normal)." },
   { id = "one_hit", label = "One-hit kill", kind = "toggle", help = "Every hit kills. Experimental." },
   { id = "rocket_ammo", label = "Rocket ammo", kind = "toggle",
     help = "Every shot fires a rocket. The blast can hurt you up close.",
@@ -1113,6 +1121,12 @@ category("World", {
     run = function(ctx) G.console(ctx, "super_ragdoll"); return "Everybody drop!" end },
   { id = "kill_all", label = "Kill Everyone", kind = "action", needs = "player", help = "Kills NPCs nearby. Homies and story characters are spared; no notoriety.",
     run = function(ctx, p) return F.kill_everyone(ctx, p) end },
+  { id = "burn_all", label = "Burn everyone", kind = "action", needs = "player",
+    help = "Sets the people around you on fire, eight a frame. Homies, anyone within 7 m of a homie and story characters are left alone.",
+    run = function(ctx, p) return F.kill_everyone(ctx, p, "burn") end },
+  { id = "explode_all", label = "Explode everyone", kind = "action", needs = "player",
+    help = "A grenade blast on each person around you, eight a frame. Homies, anyone within 7 m of a homie and story characters are left alone; stand clear, the blasts can catch you.",
+    run = function(ctx, p) return F.kill_everyone(ctx, p, "blast") end },
   { id = "everybody", label = "Everybody...", kind = "list", needs = "player", items = {
       { { "dance a", "dance b", "dance c", "dance d" }, "Dance" },
       { { "breakdancer stand" }, "Breakdance" },
@@ -2162,6 +2176,8 @@ function F.update(ctx)
   if F.repeating then F.repeat_action(ctx, p) end
   if F.looping then F.loop_action(ctx, p) end
   if p ~= 0 and #burn_queue > 0 then burn_queued(ctx, p) end
+  if F.crowd_fx then F.crowd_update(ctx, p) end
+  F.bullet_extras()
   if p ~= 0 then F.drops_update(ctx, p) end
   if p ~= 0 then F.punch_update(ctx, p) end
   F.update_slap(ctx, p, F.on("mp_pimp_slap"))
@@ -2627,7 +2643,13 @@ do
 
   G.hook(G.BULLET_RAY, function(ctx)
     local out, shooter = ctx:r(3) & 0xFFFFFFFF, ctx:r(5) & 0xFFFFFFFF
+    local from, to = ctx:r(7) & 0xFFFFFFFF, ctx:r(8) & 0xFFFFFFFF
     ctx:call_original()
+    -- Bullet trails: the shot, seen in flight (bullet_trails.lua)
+    if F.on("bullet_trails") and G.pointer_ok(from) then
+      local okB, why = pcall(F.bullet_seen, shooter, from, G.pointer_ok(out) and out or to)
+      if not okB and not F.trails_failed then F.trails_failed = true; wml.log("bullet trails: " .. tostring(why)) end
+    end
     if not F.on("money_gun") or #bills >= 8 then return end
     local p = read_u32(G.PLAYER)
     if p == 0 or shooter ~= p or not G.pointer_ok(out) then return end
@@ -2745,6 +2767,8 @@ end
 -- on, put back off. The game uses it for the shot that kills.
 local force_saved = nil
 function F.harder_hits(on)
+  -- (bullet_force.lua owns the field when it's there: it puts Heavy knockback on top of its own push)
+  if not F.mod("bullet_force").stub then F.mod("bullet_force").heavy(on) return end
   if on and not force_saved then
     local base, n = read_u32(G.WEAPON_INFOS), read_u32(G.WEAPON_COUNT)
     if not G.pointer_ok(base) or n == 0 or n > 200 then return end
@@ -7467,7 +7491,7 @@ function F.kill_self(ctx, p)
 end
 -- Kill Everyone: every person near you but you and your homies, as if you'd
 -- killed them (-1: dead at once).
-function F.kill_everyone(ctx, p)
+function F.kill_everyone(ctx, p, mode)
   local spare = { [read_u32(p + 68)] = true }
   for i = 0, math.min(read_u32(G.FOLLOWER_COUNT), 16) - 1 do
     spare[read_u32(G.FOLLOWER_SLOTS + i * G.FOLLOWER_SLOT_SIZE + 188)] = true
@@ -7481,6 +7505,16 @@ function F.kill_everyone(ctx, p)
     if not spare[read_u32(h + 68)] and not story and read_u32(h + G.P.TYPE) == 1 and read_f32(h + G.P.HEALTH) > 0 then victims[#victims + 1] = h end
     h = read_u32(h + G.HUMAN_NEXT)
     if h == read_u32(G.HUMAN_LIST) then break end
+  end
+  -- Burn / Explode everyone: handles queued, eight worked off a frame (F.crowd_update)
+  if mode then
+    local targets = {}
+    for _, v in ipairs(victims) do
+      if not F.crew_near(v, 7) then targets[#targets + 1] = read_u32(v + 68) end
+    end
+    if #targets == 0 then return "Nobody around" end
+    F.crowd_fx = { mode = mode, targets = targets }
+    return string.format("%d %s", #targets, mode == "burn" and "set on fire" or "blown up")
   end
   for _, v in ipairs(victims) do
     G.call(ctx, G.TAKE_DAMAGE, { v, 0, 0, 0, 0, 0, 0, 0 }, { -1.0 })   -- (no attacker: no notoriety for you)
@@ -8373,12 +8407,12 @@ end
 -- and set-up rows follow. Rows missing here keep their place after these.
 local ORDER = {
   Emotes = { "poses", "actions", "scene", "stop_pose", "clear_scene", "repeat_action", "repeat_every" },
-  Weapons = { "infinite_ammo", "no_reload", "fire", "harder_hits", "one_hit", "rocket_ammo", "fire_ammo", "money_gun", "money_gun_cash", "explosive_punch", "punch_blast",
+  Weapons = { "infinite_ammo", "no_reload", "fire", "harder_hits", "bullet_force", "bullet_force_level", "bullet_trails", "one_hit", "rocket_ammo", "fire_ammo", "money_gun", "money_gun_cash", "explosive_punch", "punch_blast",
     "weapon_switch", "aim_style", "aim_camera_page", "fine_aim_zoom", "fine_aim_spread",
     "give_weapons", "remove_weapon", "give_weapon", "all_weapons", "ammo_all" },
   Vehicles = { "veh_god", "veh_repair", "tank", "bulletproof", "never_flat", "no_fling", "car_grip", "nitro_all",
     "spawn_vehicle", "remove_vehicles", "garage", "vehicle_custom", "paint", "paint2", "boom", "max_speed" },
-  World = { "weather", "hour", "sky_type", "freeze_clock", "clear", "restore_traffic", "drop", "kill_all", "everybody", "spawn_person",
+  World = { "weather", "hour", "sky_type", "freeze_clock", "clear", "restore_traffic", "drop", "kill_all", "burn_all", "explode_all", "everybody", "spawn_person",
     "crowd_small", "crowd_big", "remove_people", "cash_rain", "weapon_rain", "cash_drop_chance" },
   Visual = { "hide_hud", "letterbox", "free_cam", "cam_mode", "freeze_world", "filter", "render_mode", "saturation" },
   Teleport = { "places", "tp_stores", "tp_theaters", "tp_forgive", "tp_activities", "tp_strongholds", "waypoint_go", "waypoint_auto", "mission_go" },
@@ -8485,5 +8519,137 @@ for _, cat in ipairs(F.categories) do
 end
 
 end)()
+
+
+-- ------------------------------------------------- ported from itsMJQ 2.6.148-2.6.150
+-- (functions on F, not locals: this file is at Lua's 200-locals limit)
+
+-- An optional module, loaded guarded: a missing or broken file gives a stub that
+-- does nothing, so the rest of the menu works.
+F.mods = {}
+function F.mod(name)
+  local m = F.mods[name]
+  if m then return m end
+  local ok, got = pcall(require, name)
+  if ok and type(got) == "table" then
+    m = got
+  else
+    wml.log("optional module " .. name .. " not loaded (" .. tostring(got) .. "); its rows do nothing")
+    m = setmetatable({ stub = true }, { __index = function() return function() end end })
+  end
+  F.mods[name] = m
+  return m
+end
+
+-- A person or other object by handle, again after streaming or an explosion.
+function F.live_object(h, kind)
+  if not h or h == 0 or (h & 0xFFFF) >= 4096 then return nil end
+  local v = read_u32(G.OBJECTS + 12 + (h & 0xFFFF) * 16)
+  if G.pointer_ok(v) and read_u32(v + 68) == h and read_u32(v + 72) == kind then return v end
+end
+function F.is_crew(v)
+  local handle = read_u32(v + 68)
+  for i = 0, math.min(read_u32(G.FOLLOWER_COUNT), 16) - 1 do
+    if read_u32(G.FOLLOWER_SLOTS + i * G.FOLLOWER_SLOT_SIZE + 188) == handle then return true end
+  end
+  return false
+end
+-- A homie within r metres of v (flat distance): Burn and Explode everyone leave those
+-- people out, so a blast or the fire spreading never catches the homie.
+function F.crew_near(v, r)
+  local x, _, z = G.vec(v + G.P.POS)
+  for i = 0, math.min(read_u32(G.FOLLOWER_COUNT), 16) - 1 do
+    local f = F.live_object(read_u32(G.FOLLOWER_SLOTS + i * G.FOLLOWER_SLOT_SIZE + 188), 1)
+    if f then
+      local a, _, c = G.vec(f + G.P.POS)
+      if (a - x) ^ 2 + (c - z) ^ 2 < r * r then return true end
+    end
+  end
+  return false
+end
+
+-- Burn / Explode everyone: eight queued people a frame; dropped in a cutscene, the
+-- front end, with a game screen up or when you're dead.
+function F.crowd_update(ctx, p)
+  if p == 0 or G.in_cutscene() or G.in_front_end() or read_f32(p + G.P.HEALTH) <= 0 then F.crowd_fx = nil return end
+  if G.screen_up() then return end
+  local q = F.crowd_fx
+  for _ = 1, 8 do
+    if #q.targets == 0 then break end
+    local v = F.live_object(table.remove(q.targets), 1)
+    if v and v ~= p and not F.is_crew(v) and not F.crew_near(v, 7) and read_f32(v + G.P.HEALTH) > 0 then
+      if q.mode == "burn" then
+        if (read_u32(v + 216) & G.BURNING) == 0 then
+          local secs = read_f32(G.BURN_TIME)
+          if not (secs > 0 and secs < 60) then secs = 5.0 end
+          local lit = G.call(ctx, G.IGNITE, { v, 0, p, 0 }, secs)
+          -- (what the script function character_ignite does after a success)
+          if (lit & 0xFF) ~= 0 and read_u32(v + 508) == 9 then G.call(ctx, 0x8257C400, { v, 19 }) end
+        end
+      else
+        local def = G.call(ctx, G.EXPLOSION_DEF, { G.cstr(ctx, "Grenade", 0) })
+        if G.pointer_ok(def) then
+          G.call(ctx, G.EXPLOSION, { def, p, 0, v + 32, v + G.P.POS, 0, 0, 0 }, nil,
+            { { 84, 4, 0 }, { 92, 4, 0 }, { 103, 1, 0 }, { 111, 1, 0 } })
+        end
+      end
+    end
+  end
+  if #q.targets == 0 then F.crowd_fx = nil end
+end
+
+-- Bullet trails: a shot to show, from the gun (the game starts your own shots at the
+-- camera, so those start from your right hand) to the point it hit.
+function F.bullet_seen(shooter, from, hit)
+  local sx, sy, sz = read_f32(from), read_f32(from + 4), read_f32(from + 8)
+  local ex, ey, ez = read_f32(hit), read_f32(hit + 4), read_f32(hit + 8)
+  if ex == 0 and ey == 0 and ez == 0 then return end
+  local cx, cy, cz = read_f32(G.CAMERA + 44), read_f32(G.CAMERA + 48), read_f32(G.CAMERA + 52)
+  local skip = 0
+  local p = read_u32(G.PLAYER)
+  if shooter == p and p ~= 0 and (sx - cx) ^ 2 + (sy - cy) ^ 2 + (sz - cz) ^ 2 < 2.5 * 2.5 then
+    local px, py, pz = G.vec(p + G.P.POS)
+    local rx, rz = read_f32(G.CAMERA + 80), read_f32(G.CAMERA + 88)
+    sx, sy, sz = px + rx * .25, py + 1.3, pz + rz * .25
+    skip = .5
+  elseif shooter ~= p then
+    if (sx - cx) ^ 2 + (sy - cy) ^ 2 + (sz - cz) ^ 2 > 70 * 70 then return end   -- (only near enough to see)
+  end
+  F.mod("bullet_trails").shot(sx, sy, sz, ex, ey, ez, skip)
+end
+
+-- What gameui.lua draws in the game's 2D pass for the world (bullet trails).
+function F.world_draw(ops) require("gameui").world = ops end
+
+-- Each frame: bullet trails moved on and their draw list made; bullet force kept on
+-- the guns (harder still while Bullet Time runs, if that module is there).
+F.extras_clock = os.clock()
+function F.bullet_extras()
+  local now = os.clock()
+  local dt = now - F.extras_clock
+  F.extras_clock = now
+  local BT = package.loaded["bullet_time"]
+  local slow = type(BT) == "table" and BT.fx and BT.fx.was_on
+  if F.on("bullet_trails") then
+    local okT, why = pcall(function()
+      local T = F.mod("bullet_trails")
+      if T.stub then return end
+      T.update(dt, slow and 0.3 or 1)   -- (slow enough to follow while Bullet Time runs)
+      if not T.busy() then F.world_draw(nil) return end
+      local cam = {}
+      for i, off in ipairs({ 44, 48, 52, 80, 84, 88, 92, 96, 100, 104, 108, 112 }) do cam[i] = read_f32(G.CAMERA + off) end
+      for _, c in ipairs(cam) do if c ~= c or c > 1e7 or c < -1e7 then F.world_draw(nil) return end end
+      local fov = read_f32(G.CAMERA + 188)
+      F.world_draw(T.ops(cam, (fov > 5 and fov < 170) and fov or 60))
+    end)
+    if not okT then
+      F.world_draw(nil)
+      if not F.trails_failed then F.trails_failed = true; wml.log("bullet trails: " .. tostring(why)) end
+    end
+  end
+  local strength = F.on("bullet_force") and F.items.bullet_force_level.v or 0
+  local okF, why = pcall(function() F.mod("bullet_force").update(slow, strength) end)
+  if not okF and not F.force_failed then F.force_failed = true; wml.log("bullet force: " .. tostring(why)) end
+end
 
 return F

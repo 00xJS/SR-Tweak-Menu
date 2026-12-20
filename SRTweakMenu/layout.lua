@@ -32,7 +32,7 @@ local TABS = {
         "reward_police_forget", "reward_gangs_forget" }),
     "items", "money", "respect" } },
   { "Weapons", {
-    "infinite_ammo", "no_reload", "fire", "one_hit", "harder_hits", "perfect_aim", "no_melee_lock", "car_reload", "mp_pimp_slap",
+    "infinite_ammo", "no_reload", "fire", "one_hit", "harder_hits", "bullet_force", "bullet_force_level", "bullet_trails", "perfect_aim", "no_melee_lock", "car_reload", "mp_pimp_slap",
     page("weapons_special", "Special ammo", "Rocket and fire ammo, the money gun and explosive punches.",
       { "rocket_ammo", "fire_ammo", "money_gun", "money_gun_cash", "explosive_punch", "punch_blast" }),
     page("weapons_aiming", "Aiming & switching", "Aim style (Precise Aim, Fine Aim) and its camera, the aim button, turning while aiming, and weapon switch.",
@@ -57,7 +57,7 @@ local TABS = {
   { "World", {
     "weather", "sky_type", "no_fog", "hour", "freeze_clock", "clear", "restore_traffic", "stores_24_7", "free_shopping",
     page("world_people", "People", "Spawn people and crowds, what everybody does, and how gangs and police come at you.",
-      { "spawn_person", "crowd_small", "crowd_big", "remove_people", "everybody", "drop", "kill_all", "gang_civ_cars", "no_guns" }),
+      { "spawn_person", "crowd_small", "crowd_big", "remove_people", "everybody", "drop", "kill_all", "burn_all", "explode_all", "gang_civ_cars", "no_guns" }),
     page("world_drops", "Drops", "Cash and weapons around you, money rain, and how often the dead drop cash.",
       { "cash_rain", "money_rain", "money_rain_rate", "money_rain_bill", "weapon_rain", "cash_drop_chance" }),
     page("world_districts", "Districts", "Who owns each part of Stilwater, and the whole map explored.",

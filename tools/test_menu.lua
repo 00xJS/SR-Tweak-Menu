@@ -1301,7 +1301,30 @@ do
   assert(read_f32(W + 304) == 6.0 and read_f32(W + 520 + 304) == 0, "harder hits")
   F.items.fire.v = false; F.items.harder_hits.v = false; update(1)
   assert(read_u16(W + 122) == 800 and read_f32(W + 304) == 2.0, "weapons not put back")
+  -- Bullet force (bullet_force.lua): off by default, scales the push when on, puts it back off.
+  assert(F.items.bullet_force.v == false and F.items.bullet_trails.v == false, "bullet rows start off")
+  F.items.bullet_force.v = true; F.items.bullet_force_level.v = 2; update(1)
+  assert(read_f32(W + 304) > 2.0, "bullet force pushes harder")
+  F.items.bullet_force.v = false; update(1)
+  assert(read_f32(W + 304) == 2.0, "bullet force not put back")
   write_u32(0x832ABCA8, old_base); write_u32(0x832ABCAC, old_n)
+end
+
+-- Burn / Explode everyone sit by Kill everyone; bullet trails take a shot and draw it.
+do
+  local people = {}
+  for _, it in ipairs(F.items.world_people.open().rows) do people[#people + 1] = it.id end
+  local s = table.concat(people, " ")
+  assert(s:find("kill_all burn_all explode_all", 1, true), "burn/explode next to kill everyone: " .. s)
+  F.crowd_fx = { mode = "burn", targets = { 1, 2, 3 } }; update(1)
+  assert(F.crowd_fx == nil, "crowd queue worked off")
+  F.items.bullet_trails.v = true
+  local T = require("bullet_trails")
+  assert(T.shot(0, 0, 0, 0, 0, 50, 0), "trail shot taken")
+  update(1)
+  assert(#T.list == 1, "trail kept")
+  F.items.bullet_trails.v = false; F.items.bullet_trails.off(); update(1)
+  assert(#T.list == 0 and require("gameui").world == nil, "trails cleared off")
 end
 
 -- Soft landing raises the panic-fall speed, quick crouch the crouch camera;
