@@ -39,8 +39,12 @@ local ROWS = S("menu_rows", 12)
 local WINDOWS = package.config:sub(1, 1) == "\\"  -- the mailbox exists only in the Windows build
 local use_overlay = S("menu_overlay", true) and WINDOWS
 
+-- mod.ini says "" = none; the loader hands that over as the two quote marks,
+-- which isn't a key name and would stop the whole update hook at key_down.
+local open_key = tostring(S("menu_key", "F5"))
+if open_key == '""' then open_key = "" end
 local KEY = {
-  open = tostring(S("menu_key", "F5")), up = "UP", down = "DOWN", left = "LEFT", right = "RIGHT",
+  open = open_key, up = "UP", down = "DOWN", left = "LEFT", right = "RIGHT",
   enter = "ENTER", back = "BACKSPACE", prev = "PAGEUP", next = "PAGEDOWN", fast = "SHIFT",
 }
 -- Taken while open: the menu's own keys, and every key Saints Reborn maps
