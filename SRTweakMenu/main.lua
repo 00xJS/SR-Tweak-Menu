@@ -376,17 +376,26 @@ local function log_damage(p, asked, before)
 end
 
 local blocked_logged = 0
+local damage_note_failed = false
 G.hook(G.TAKE_DAMAGE, function(ctx)
   local p0 = read_u32(G.PLAYER)
   local before = debug and p0 ~= 0 and (ctx:r(3) & 0xFFFFFFFF) == p0 and read_f32(p0 + G.P.HEALTH)
   if F.on("god") and not F.killing_self and (ctx:r(3) & 0xFFFFFFFF) == read_u32(G.PLAYER) then
     ctx:set_f(1, 0.0)                           -- no damage to you at all
   end
-  require("tribal_hud").note_impact(ctx:r(3)&0xFFFFFFFF,ctx:r(4)&0xFFFFFFFF,ctx:f(1))
-  F.note_hit(ctx:r(3) & 0xFFFFFFFF, ctx:r(4) & 0xFFFFFFFF)
-  if p0 ~= 0 and (ctx:r(4) & 0xFFFFFFFF) == p0 and (ctx:r(3) & 0xFFFFFFFF) ~= p0 and F.REACT then F.REACT.note_damage(ctx:r(3) & 0xFFFFFFFF) end
-  if p0~=0 and ctx:f(1)~=0 and ((ctx:r(3)&0xFFFFFFFF)==p0 or (ctx:r(4)&0xFFFFFFFF)==p0) then
-    require("tribal_hud").note_combat(p0)
+  -- (the HUD, hit and reaction notes are extras: one failing must never
+  -- stop the hit itself, so they run guarded and log once)
+  local ok, err = pcall(function()
+    require("tribal_hud").note_impact(ctx:r(3)&0xFFFFFFFF,ctx:r(4)&0xFFFFFFFF,ctx:f(1))
+    F.note_hit(ctx:r(3) & 0xFFFFFFFF, ctx:r(4) & 0xFFFFFFFF)
+    if p0 ~= 0 and (ctx:r(4) & 0xFFFFFFFF) == p0 and (ctx:r(3) & 0xFFFFFFFF) ~= p0 and F.REACT then F.REACT.note_damage(ctx:r(3) & 0xFFFFFFFF) end
+    if p0~=0 and ctx:f(1)~=0 and ((ctx:r(3)&0xFFFFFFFF)==p0 or (ctx:r(4)&0xFFFFFFFF)==p0) then
+      require("tribal_hud").note_combat(p0)
+    end
+  end)
+  if not ok and not damage_note_failed then
+    damage_note_failed = true
+    wml.log("damage notes failed (the hit still lands): " .. tostring(err))
   end
   if F.on("one_hit") then
     local victim, attacker = ctx:r(3) & 0xFFFFFFFF, ctx:r(4) & 0xFFFFFFFF

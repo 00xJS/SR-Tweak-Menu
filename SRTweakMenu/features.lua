@@ -8188,17 +8188,20 @@ end
 F.note_invulnerable = note_bit
 local stuck_checked = 0
 function F.sync_invulnerable(p)
-  if p == 0 then bit_seen, stuck_checked = nil, 0 return end
+  if p == 0 then bit_seen, stuck_checked, F.inv_after_load = nil, 0, true return end
   -- Menus before 2.9.4 set +212 bit 1 as a "dirty flag" with every player
   -- flag change (No ragdoll, Perfect aim, God mode, the teleport and
   -- landing shields), and that bit is the game's invulnerability: it never
   -- came off. Once for each player object (a load), outside cutscenes,
   -- it's taken off: nothing the game runs on a load sets it. (God mode or a
-  -- shield puts its own back just below, as the menu's.)
+  -- shield puts its own back just below, as the menu's.) Only for the first
+  -- player after none (a load): a new player object mid-mission (the menu's
+  -- model change) keeps a mission's turn_invulnerable.
   if p ~= stuck_checked and not G.in_cutscene() then
-    stuck_checked = p
+    local after_load = F.inv_after_load ~= false
+    stuck_checked, F.inv_after_load = p, false
     we_set = false
-    if G.invulnerable(p) then
+    if after_load and G.invulnerable(p) then
       G.set_invulnerable(p, false)
       wml.log("invulnerable: was on when the game loaded (menus before 2.9.4 left it on); taken off")
     end
