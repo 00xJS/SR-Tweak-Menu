@@ -434,7 +434,9 @@ function M.update(ctx, p)
   local now = M.clock()
   local dt = last_clock and clamp(now - last_clock, 0, .1) or 0
   last_clock = now
-  local playing = p ~= 0 and G.playing(p) and read_f32(p + G.P.HEALTH) > 0
+  -- (not G.playing: that is false at the wheel, and Bullet Time works driving too)
+  local playing = p ~= 0 and read_f32(p + G.P.HEALTH) > 0 and not G.in_cutscene()
+    and not G.screen_up() and not G.in_front_end()
   take_key(playing)
   local edge = pressed()
   if not playing then

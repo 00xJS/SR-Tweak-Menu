@@ -426,7 +426,9 @@ end
 -- 822BCDD8: only case 4 accepts a load. The first call tests the
 -- blocking dialog, the second is the native confirm-input gate.
 function ls.ready(ctx)
-  if game_state() ~= STATE_FRONT_END or read_u32(FRONT_END_SCREEN) ~= LOAD_SCREEN
+  -- (no front-end screen check: this runs from the load list's own input,
+  -- and 0x8370DDB0 reads 0 there on Saints Reborn, not 44)
+  if game_state() ~= STATE_FRONT_END
       or read_u32(LOAD_STEP) ~= 4 or read_u32(SAVE_CONTEXT) ~= 0
       or read_u32(DEVICE) == 0xFFFFFFFF or read_u8(LOADING) ~= 0 then return false end
   return (G.call(ctx, 0x8229B898, { 0x8281E1B0 }) & 255) == 0

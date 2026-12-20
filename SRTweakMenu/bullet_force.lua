@@ -74,7 +74,8 @@ function M.update(bullet_time, strength)
   if first and first.wrote and math.abs((wml.read_f32(first.rec + RAGDOLL) or 0) - first.wrote) > 1e-3 then M.base = 0 end
   if not scan() then return end
   strength = math.max(0, math.min(3, tonumber(strength) or 0))
-  local boost = bullet_time and math.max(1, setting("bullet_force_bullet_time", 1.5)) or 1
+  -- (the Bullet Time push only with Bullet force on: Bullet Time alone leaves guns alone)
+  local boost = (bullet_time and strength > 0) and math.max(1, setting("bullet_force_bullet_time", 1.5)) or 1
   local key = strength .. ":" .. boost .. ":" .. tostring(M.heavy_on)
   if key == M.applied then return end
   -- (all off and nothing written yet: the game's own values are there already)

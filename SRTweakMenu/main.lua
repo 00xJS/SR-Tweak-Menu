@@ -457,7 +457,8 @@ end)
 -- frozen, put time back from the render side.
 local last_update = os.clock()
 wml.on_frame(function()
-  if os.clock() - last_update > 1.5 and wml.read_f32(G.TIME_DIV) > 2 then
+  -- (> 1000: Freeze world writes 100000; Bullet Time's slow world is 2-3.3 and not a freeze)
+  if os.clock() - last_update > 1.5 and wml.read_f32(G.TIME_DIV) > 1000 then
     wml.write_f32(G.TIME_DIV, 1.0)
     wml.log("freeze world: the game stopped updating, time put back")
   end
