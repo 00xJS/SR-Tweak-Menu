@@ -2068,19 +2068,31 @@ for _, it in pairs(F.items) do
   all_b = all_b | (it.vbits_b or 0)
 end
 
+-- Only the bits the menu itself switched on are ever taken off again: a
+-- mission's armoured or bulletproof car keeps what the game gave it (the
+-- vehicle side of the 2.9.4 invulnerability fix).
+F.player_ours = { p = 0, f = 0, f212 = 0 }
+F.veh_ours = { v = 0, a = 0, b = 0 }
 local function apply_vehicle_bits(v)
   local a, b = vehicle_bits_wanted()
   if v == 0 then return end
+  if F.veh_ours.v ~= v then F.veh_ours.v, F.veh_ours.a, F.veh_ours.b = v, 0, 0 end
   local fa, fb = read_u32(v + G.V.FLAGS_A), read_u32(v + G.V.FLAGS_B)
-  local na = (fa & ~all_a & 0xFFFFFFFF) | a
-  local nb = (fb & ~all_b & 0xFFFFFFFF) | b
+  -- set what's wanted and wasn't there (ours); take off what's ours and no longer wanted
+  local add_a, add_b = a & ~fa & 0xFFFFFFFF, b & ~fb & 0xFFFFFFFF
+  local rem_a, rem_b = F.veh_ours.a & ~a & 0xFFFFFFFF, F.veh_ours.b & ~b & 0xFFFFFFFF
+  F.veh_ours.a = (F.veh_ours.a | add_a) & ~rem_a & 0xFFFFFFFF
+  F.veh_ours.b = (F.veh_ours.b | add_b) & ~rem_b & 0xFFFFFFFF
+  local na, nb = (fa | add_a) & ~rem_a & 0xFFFFFFFF, (fb | add_b) & ~rem_b & 0xFFFFFFFF
   if na ~= fa then write_u32(v + G.V.FLAGS_A, na) end
   if nb ~= fb then write_u32(v + G.V.FLAGS_B, nb) end
 end
 
 local function clear_vehicle_bits(v)
-  write_u32(v + G.V.FLAGS_A, read_u32(v + G.V.FLAGS_A) & ~all_a & 0xFFFFFFFF)
-  write_u32(v + G.V.FLAGS_B, read_u32(v + G.V.FLAGS_B) & ~all_b & 0xFFFFFFFF)
+  if F.veh_ours.v ~= v then return end
+  if F.veh_ours.a ~= 0 then write_u32(v + G.V.FLAGS_A, read_u32(v + G.V.FLAGS_A) & ~F.veh_ours.a & 0xFFFFFFFF) end
+  if F.veh_ours.b ~= 0 then write_u32(v + G.V.FLAGS_B, read_u32(v + G.V.FLAGS_B) & ~F.veh_ours.b & 0xFFFFFFFF) end
+  F.veh_ours.v, F.veh_ours.a, F.veh_ours.b = 0, 0, 0
 end
 
 -- Items whose state is active right now.
@@ -2159,13 +2171,18 @@ function F.update(ctx)
     -- Player bits: set the wanted ones, clear the ones we manage but no
     -- longer want. The soft-landing shield in main.lua manages the
     -- invulnerability bit on its own while falling.
-    local managed = G.FLAG.PERFECT_AIM | G.FLAG.NO_RAGDOLL | G.FLAG.NO_FLINCH
+    -- Only bits the menu switched on are taken off again: a mission's own
+    -- never-ragdoll or no-flinch on the player stays (as with invulnerability).
+    if F.player_ours.p ~= p then F.player_ours.p, F.player_ours.f, F.player_ours.f212 = p, 0, 0 end
     local flags = read_u32(p + G.P.FLAGS)
-    local nf = (flags & ~managed & 0xFFFFFFFF) | pbits
+    local add, rem = pbits & ~flags & 0xFFFFFFFF, F.player_ours.f & ~pbits & 0xFFFFFFFF
+    F.player_ours.f = (F.player_ours.f | add) & ~rem & 0xFFFFFFFF
+    local nf = (flags | add) & ~rem & 0xFFFFFFFF
     if nf ~= flags then write_u32(p + G.P.FLAGS, nf) end
-    local m212 = G.FLAG212.NO_EXPLOSION_FLING | G.FLAG212.NO_KNEECAP
     local w212 = read_u32(p + G.P.FLAGS2)
-    local n212 = (w212 & ~m212 & 0xFFFFFFFF) | p212
+    local add2, rem2 = p212 & ~w212 & 0xFFFFFFFF, F.player_ours.f212 & ~p212 & 0xFFFFFFFF
+    F.player_ours.f212 = (F.player_ours.f212 | add2) & ~rem2 & 0xFFFFFFFF
+    local n212 = (w212 | add2) & ~rem2 & 0xFFFFFFFF
     if n212 ~= w212 then write_u32(p + G.P.FLAGS2, n212) end
   end
   -- One queued script call and one queued person per update.

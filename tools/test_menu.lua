@@ -502,6 +502,29 @@ put_in_vehicle(true); F.items.bulletproof.v = true; update(2)
 assert((read_u32(V + 53980) & 0x02000000) ~= 0, "bulletproof bit not set")
 put_in_vehicle(false); update(2)
 assert((read_u32(V + 53980) & 0x02000000) == 0, "bulletproof bit not cleared on exit")
+-- A mission's own bulletproof / never-flat car keeps them: with the rows off,
+-- sitting in it and getting out leave the game's bits alone; with a row on and
+-- then off, a bit the game had set stays too.
+write_u32(V + 53980, read_u32(V + 53980) | 0x02000000)
+put_in_vehicle(true); update(3)
+assert((read_u32(V + 53980) & 0x02000000) ~= 0, "a mission's bulletproof glass taken off while sitting in the car")
+F.items.bulletproof.v = true; update(2); F.items.bulletproof.v = false; update(2)
+assert((read_u32(V + 53980) & 0x02000000) ~= 0, "row off took away bulletproof glass the game had set")
+put_in_vehicle(false); update(2)
+assert((read_u32(V + 53980) & 0x02000000) ~= 0, "getting out took away bulletproof glass the game had set")
+write_u32(V + 53980, read_u32(V + 53980) & ~0x02000000 & 0xFFFFFFFF)
+-- The same for the player: a mission's never-ragdoll stays with No ragdoll off.
+do
+  local NR = G.FLAG.NO_RAGDOLL
+  F.items.no_ragdoll.v = false; update(1)
+  write_u32(P + G.P.FLAGS, read_u32(P + G.P.FLAGS) | NR); update(3)
+  assert((read_u32(P + G.P.FLAGS) & NR) ~= 0, "a mission's never-ragdoll was taken off")
+  write_u32(P + G.P.FLAGS, read_u32(P + G.P.FLAGS) & ~NR & 0xFFFFFFFF)
+  F.items.no_ragdoll.v = true; update(1)
+  assert((read_u32(P + G.P.FLAGS) & NR) ~= 0, "No ragdoll sets the bit")
+  F.items.no_ragdoll.v = false; update(1)
+  assert((read_u32(P + G.P.FLAGS) & NR) == 0, "No ragdoll off takes its own bit off")
+end
 
 -- Value items write their float while changed and put it back.
 F.items.swim_speed.v = 12; update(1)
