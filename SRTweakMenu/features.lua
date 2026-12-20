@@ -1320,6 +1320,7 @@ category("Visual", {
     help = "Move: WASD / left stick. Look: mouse / right stick. Up / down: E / Q or triggers. Zoom: Z / X or LB / RB. Faster: Shift. A / Enter plays from this shot.",
     change = function(ctx, p, v, it)
       if it.v then
+        if require("snapshot").active(FREECAM) then it.v = false return "Snapshot photo mode is open: close it first" end
         if not FREECAM.enter(ctx) then it.v = false return "Free camera needs normal play (no menu screen open)" end
         FREECAM.set_mode(F.items.cam_mode.v)
         if F.items.cam_mode.v > 1 then return "Camera held here: close the menu to play" end
@@ -1329,6 +1330,13 @@ category("Visual", {
       end
     end,
     off = function(ctx) FREECAM.exit(ctx) end },
+  { id = "snapshot_info", label = "Snapshot photo mode", kind = "action", needs = "none", nosave = true,
+    hidden = function() return not require("snapshot").installed() end,
+    help = "Ricsow's Snapshot mod is installed. Close this menu, then press F9 or click both sticks (or use its tab in the pause menu). It won't open while Free camera is on: its shortcut turns Free camera off first.",
+    run = function()
+      if require("snapshot").active(FREECAM) then return "Snapshot is open" end
+      return "Close the menu, then F9 or both sticks"
+    end },
   { id = "cam_mode", label = "Free camera mode", kind = "choice", needs = "none", options = FREECAM.MODES,
     help = "Fly: move the camera freely. Fixed shot: the camera holds still while you play. Tracking shot: it holds still and follows you.",
     change = function(ctx, p, v, it)
