@@ -28,12 +28,24 @@ function AD.save_setting(path, name, value)
   local text = f:read("a")
   f:close()
   local line = name .. " = " .. tostring(value)
-  local new, n = text:gsub("(\n)" .. name .. "[ \t]*=[^\r\n]*", "%1" .. line, 1)
+  -- (a leading newline so a key on the very first line is found too)
+  local new, n = ("\n" .. text):gsub("(\n)" .. name .. "[ \t]*=[^\r\n]*", "%1" .. line:gsub("%%", "%%%%"), 1)
+  new = new:sub(2)
   if n == 0 then new = text:gsub("[\r\n]*$", "") .. "\n" .. line .. "\n" end
-  f = io.open(path, "wb")
+  -- Written beside it first and swapped in, so a failed write never leaves
+  -- the file empty or cut short.
+  local tmp = path .. ".tmp"
+  f = io.open(tmp, "wb")
   if not f then return false end
-  f:write(new)
-  f:close()
+  local ok = f:write(new)
+  ok = f:close() and ok
+  if not ok then os.remove(tmp) return false end
+  os.remove(path)
+  if not os.rename(tmp, path) then
+    f = io.open(path, "wb")
+    if not f then return false end
+    f:write(new); f:close(); os.remove(tmp)
+  end
   return true
 end
 

@@ -666,7 +666,8 @@ function G.script(ctx, code)
   local L = read_u32(G.LUA_STATE)
   if L == 0 then return false end
   if not G.scripts_ready then
-    if #held < 64 then held[#held + 1] = code end
+    if #held < 64 then held[#held + 1] = code
+    else wml.log("script dropped (64 already waiting for the world): " .. code:sub(1, 80)) end
     return true
   end
   if not alert_defined then

@@ -22,6 +22,11 @@ Updating: delete the old `SRTweakMenu` folder first, so files from an older
 version or another build aren't loaded with the new one. Keep `saved_tweaks.ini`
 and your other saved `.txt` files if you want your setup back.
 
+From a clone of this repository, `python -I tools/install_menu.py` does the
+update for you (pass `--mods <your mods folder>` if it isn't
+`C:/Games/SaintsReborn/dist/mods`). It installs what is committed, keeps your
+`mod.ini` values and saved files, and backs up the old copy next to `mods`.
+
 ## Controls
 
 | | Keyboard | Xbox | PlayStation |

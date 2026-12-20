@@ -755,6 +755,7 @@ category("Weapons", {
     help = "Bullets push harder: bodies are shoved by the shot that drops them (a shotgun throws them) and every gun knocks loose objects about. Off puts the game's own back." },
   { id = "bullet_force_level", label = "Bullet force strength", kind = "value", needs = "none", default = 1, min = 0.5, max = 3, step = 0.5,
     v = tonumber(S("bullet_force", 1)) or 1, fmt = function(v) return string.format("%.1fx", v) end,
+    hidden = function() return not F.items.bullet_force.v end,
     help = "With Bullet force on: how much harder than the game's own each gun's push is scaled (1 = normal)." },
   { id = "one_hit", label = "One-hit kill", kind = "toggle", help = "Every hit kills. Experimental." },
   { id = "rocket_ammo", label = "Rocket ammo", kind = "toggle",

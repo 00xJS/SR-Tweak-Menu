@@ -444,6 +444,10 @@ function M.update(ctx, p)
     return
   end
   M.in_car = (G.vehicle_object(p) or 0) ~= 0
+  -- (the world paused by Freeze world with the menu or free camera up: the meter waits too)
+  local M_MENU, M_FC = package.loaded.menu, package.loaded.freecam
+  if on("freeze_world") and ((type(M_MENU) == "table" and M_MENU.is_open and M_MENU.is_open())
+      or (type(M_FC) == "table" and M_FC.flying and M_FC.flying())) then dt = 0 end
   local seconds = val("bt_seconds", 10)
   if sm.active then
     if edge or sm.meter <= 0 then sm.active = false
