@@ -1996,4 +1996,57 @@ do
   print("forum rows: regen, sprint, D-pad heal and taunts, cars, gang cars, no guns, rewards and money rain OK")
 end
 
+
+-- itsMJQ's teleports (2.6.147-2.6.149): the mission waypoint, theaters and
+-- Forgive and Forget. Each releases the menu's shield afterwards (no god
+-- mode left behind), and a mission's own invulnerability stays.
+do
+  local INV, MISSION, GTYPE, GPATH, GTARGET = 1, 0x82B3106C, 0x8370E0EC, 0x82FFE744, 0x839E125C
+  local function bit() return (read_u32(P + 212) & INV) ~= 0 end
+  local function set_bit(on)
+    write_u32(P + 212, on and (read_u32(P + 212) | INV) or (read_u32(P + 212) & ~INV & 0xFFFFFFFF))
+  end
+  local moved
+  local old_tp = FAKE[0x82481000]
+  FAKE[0x82481000] = function(ctx) moved = { read_f32(ctx.regs[4]), read_f32(ctx.regs[4] + 4), read_f32(ctx.regs[4] + 8) } end
+  local function mission_go(mission_inv)
+    write_u32(MISSION, 0); set_bit(mission_inv); update(1)
+    write_u32(MISSION, 7); write_u8(GTYPE, 1); write_u32(GPATH, 0x4E000000)
+    write_f32(GTARGET, 120); write_f32(GTARGET + 4, 35); write_f32(GTARGET + 8, -80)
+    update(5)
+    assert(F.items.mission_go.hidden(), "mission row hidden until the marker stays put")
+    update(100)
+    assert(not F.items.mission_go.hidden(), "mission row shows for a marker that stays put")
+    moved = nil
+    F.activate(make_ctx(), F.items.mission_go); update(1)
+    assert(moved and moved[1] == 120 and math.abs(moved[2] - 35.25) < 0.01 and moved[3] == -80, "mission teleport lands on the marker itself")
+    assert(bit(), "shielded while landing on the mission marker")
+    update(120)
+    assert(bit() == mission_inv, mission_inv and "the mission's invulnerability should stay after a mission teleport" or "mission teleport must not leave you unable to be hurt")
+  end
+  mission_go(false)
+  mission_go(true)
+  -- A marker that moves (a car being chased) is never used.
+  write_f32(GTARGET, 130); update(1)
+  assert(F.items.mission_go.hidden(), "a moving marker hides the row again")
+  write_u32(MISSION, 0); write_u8(GTYPE, 0); write_u32(GPATH, 0)
+  set_bit(false); update(1)
+  FAKE[0x82481000] = old_tp
+  -- Theaters and Forgive and Forget: script teleports, no shield touched.
+  for _, id in ipairs({ "tp_theaters", "tp_forgive" }) do
+    for _, mission_inv in ipairs({ false, true }) do
+      set_bit(mission_inv); update(1)
+      local page = F.items[id].open(make_ctx(), P)
+      assert(#page.rows >= 1, id .. " has no rows")
+      for _, row in ipairs(page.rows) do
+        local msg = row.run(make_ctx(), P); update(120)
+        assert(tostring(msg):find("Teleported"), id .. ": " .. tostring(msg))
+        assert(bit() == mission_inv, id .. (mission_inv and " dropped the mission's invulnerability" or " left you unable to be hurt"))
+      end
+    end
+  end
+  set_bit(false); update(1)
+  print("mission waypoint, theater and Forgive and Forget teleports: shield released OK")
+end
+
 print("OK")

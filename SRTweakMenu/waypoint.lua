@@ -37,8 +37,10 @@ local GPS_TARGET         = 0x839E125C  -- 3 floats: where the current route ends
 local GPS_PATH           = 0x82FFE744  -- the current route (0 = none): a ring of road segments, +4 = the last one, segment+12 = its road data
 local GPS_PATH_NEW       = 0x83005148  -- where the route builder puts a route first; the GPS copies it to GPS_PATH
 local NEAREST_ON_ROAD    = 0x82594690  -- (road data, pos*, out*): the point on that road nearest pos, with the road's real height
--- (A mission's own waypoint, the blue one, is type 1. It is deliberately
--- never used: only your green one counts.)
+-- (A mission's own waypoint, the blue one, is type 1. Auto-teleport and
+-- "Teleport to waypoint" never use it: only your green one counts. It has
+-- its own row, "Teleport to mission waypoint", below.)
+local MISSION_ID         = 0x82B3106C  -- u32: the mission being played, 0 = none (itsMJQ)
 
 -- Teleporting.
 local STREAM_AT       = 0x82510520  -- (pos*, 0, 0): load the world around a spot
@@ -284,6 +286,19 @@ end
 local function start(ctx, p)
   local r = request
   request = nil
+  if r.mission then
+    -- A mission's target carries its real height (a bridge, a roof), so the
+    -- player goes straight onto it; no road needed.
+    if math.abs(r.x) < 10000 and math.abs(r.z) < 10000 and math.abs(r.y) < 2000 then
+      shield_on(p)
+      teleport(ctx, p, r.x, r.y + 0.25, r.z, true)
+      shield_until = tick + 90
+      G.hud("Teleported to the mission waypoint")
+    else
+      G.hud("Couldn't read the mission waypoint")
+    end
+    return
+  end
   local rx, ry, rz
   if r.road then rx, ry, rz = r.road[1], r.road[2], r.road[3] else rx, ry, rz = route_end(ctx) end
   if not rx then
@@ -309,6 +324,39 @@ function W.go_now()
   local x, y, z = vec(GPS_TARGET)
   request = { x = x, y = y, z = z }
   return "Going to your waypoint"
+end
+
+-- "Teleport to mission waypoint" (by itsMJQ): a mission's blue waypoint,
+-- once it has stayed put for 100 updates (about two seconds), so a target
+-- that follows a moving car or person is never used.
+local fixed = nil
+local function mission_route()
+  return read_u32(MISSION_ID) ~= 0 and read_u8(GPS_TYPE) == 1 and read_u32(GPS_PATH) ~= 0 and not G.in_cutscene()
+end
+function W.fixed()
+  if not mission_route() or not fixed then return false end
+  local x, _, z = vec(GPS_TARGET)
+  return fixed.age >= 100 and fixed.mission == read_u32(MISSION_ID) and (x - fixed.x) ^ 2 + (z - fixed.z) ^ 2 < 0.25
+end
+function W.mission()
+  if not W.fixed() then return "No mission waypoint that stays put" end
+  local x, y, z = vec(GPS_TARGET)
+  request = { x = x, y = y, z = z, mission = true }
+  return "Going to the mission waypoint"
+end
+local function track_mission_target()
+  if mission_route() then
+    local x, _, z = vec(GPS_TARGET)
+    local id = read_u32(MISSION_ID)
+    if not fixed or fixed.mission ~= id or (x - fixed.x) ^ 2 + (z - fixed.z) ^ 2 >= 0.25 then
+      fixed = { x = x, z = z, age = 0, mission = id }
+    else
+      fixed.age = fixed.age + 1
+    end
+  else
+    fixed = nil
+  end
+  if request and request.mission and not W.fixed() then request = nil end
 end
 
 -- ----------------------------------------------------------------- hooks
@@ -349,6 +397,7 @@ end)
 
 -- Called every game update from main.lua.
 function W.update(ctx)
+  track_mission_target()
   tick = tick + 1
   updates = updates + 1
   local now = os.time()

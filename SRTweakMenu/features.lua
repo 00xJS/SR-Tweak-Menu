@@ -1467,6 +1467,19 @@ category("Teleport", {
       end
       return { title = "Strongholds", rows = r }
     end },
+  { id = "tp_theaters", label = "Theaters", kind = "page",
+    help = "By itsMJQ: the movie theaters, where missions are replayed.", open = function()
+      return { title = "Theaters", rows = {
+        { label = "Theater 1", kind = "action", run = function(ctx, p) return F.teleport_nav(ctx, p, "shops_sr_city_$theatre000", "the theater") end },
+        { label = "Theater 2", kind = "action", run = function(ctx, p) return F.teleport_nav(ctx, p, "shops_sr_city_$theatre001", "the theater") end },
+      } }
+    end },
+  { id = "tp_forgive", label = "Forgive and Forget", kind = "page",
+    help = "By itsMJQ: the Forgive and Forget, where notoriety is cleared.", open = function()
+      return { title = "Forgive and Forget", rows = {
+        { label = "Forgive and Forget", kind = "action", run = function(ctx, p) return F.teleport_nav(ctx, p, "shops_sr_city_$forgive and forget000", "Forgive and Forget") end },
+      } }
+    end },
   { id = "waypoint_auto", label = "Auto-teleport to waypoint", kind = "toggle", needs = "none", v = S("waypoint_teleport", false),
     help = "Setting a waypoint on the map takes you there.",
     change = function(ctx, p, v, it)
@@ -1478,6 +1491,10 @@ category("Teleport", {
   { id = "waypoint_go", label = "Teleport to waypoint", kind = "action",
     help = "",
     run = function() return WAYPOINT.go_now() end },
+  { id = "mission_go", label = "Teleport to mission waypoint", kind = "action", needs = "player",
+    help = "By itsMJQ: puts you right on a mission's blue marker, even on a bridge or a roof. Shows once the marker has stayed put for two seconds.",
+    hidden = function() return not WAYPOINT.fixed() end,
+    run = function() return WAYPOINT.mission() end },
 })
 
 -- ================================================================ Creator
@@ -8364,7 +8381,7 @@ local ORDER = {
   World = { "weather", "hour", "sky_type", "freeze_clock", "clear", "restore_traffic", "drop", "kill_all", "everybody", "spawn_person",
     "crowd_small", "crowd_big", "remove_people", "cash_rain", "weapon_rain", "cash_drop_chance" },
   Visual = { "hide_hud", "letterbox", "free_cam", "cam_mode", "freeze_world", "filter", "render_mode", "saturation" },
-  Teleport = { "places", "tp_stores", "tp_activities", "tp_strongholds", "waypoint_go", "waypoint_auto" },
+  Teleport = { "places", "tp_stores", "tp_theaters", "tp_forgive", "tp_activities", "tp_strongholds", "waypoint_go", "waypoint_auto", "mission_go" },
   Settings = { "master", "status", "settings_controls", "settings_ui_plus", "settings_unlocks", "settings_tweaks" },
 }
 -- Tab order: Player, Customize, Models, Visual, then the rest as made.
