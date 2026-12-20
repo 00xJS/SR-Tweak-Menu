@@ -1335,6 +1335,7 @@ category("Visual", {
     change = function(ctx, p, v, it)
       if it.v then
         if require("snapshot").active(FREECAM) then it.v = false return "Snapshot photo mode is open: close it first" end
+        if require("snapshot").creator_camera() then it.v = false return "SR Creator's build camera is on: switch it off first (F6)" end
         if not FREECAM.enter(ctx) then it.v = false return "Free camera needs normal play (no menu screen open)" end
         FREECAM.set_mode(F.items.cam_mode.v)
         if F.items.cam_mode.v > 1 then return "Camera held here: close the menu to play" end

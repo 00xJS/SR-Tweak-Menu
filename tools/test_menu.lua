@@ -2183,4 +2183,14 @@ do
   print("bullet time: Insert, meter, headshot refill, looks on their own rows, freeze world and restore OK")
 end
 
+-- Free camera refuses while SR Creator's build camera flies (both push the same camera).
+do
+  write_u32(0x00F08000, 0x53524352); write_u32(0x00F08000 + 16, 8)
+  local it = F.items.free_cam; it.v = true
+  local msg = it.change(make_ctx(), P, true, it)
+  assert(not it.v and tostring(msg):find("SR Creator"), "free camera started over SR Creator's build camera: " .. tostring(msg))
+  write_u32(0x00F08000, 0); write_u32(0x00F08000 + 16, 0)
+  print("free camera vs SR Creator build camera: refused OK")
+end
+
 print("OK")

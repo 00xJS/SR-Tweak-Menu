@@ -50,6 +50,12 @@ function S.installed()
   return S._installed
 end
 
+-- SR Creator's build camera is flying (its mailbox, status bit 8): the two
+-- cameras push and pop the same camera stack, so only one may run.
+function S.creator_camera()
+  return wml.read_u32(CREATOR_BOX) == CREATOR_MAGIC and ((wml.read_u32(CREATOR_BOX + 16) or 0) & 8) ~= 0
+end
+
 -- Snapshot has the camera: mode 5 is on, and it is not ours or SR Creator's.
 function S.active(fc)
   if not S.installed() then return false end
