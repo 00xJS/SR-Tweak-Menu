@@ -60,7 +60,9 @@ local function name_hash(ctx, name)
   local h = hashes[name]
   if not h then
     h = G.call(ctx, NAME_HASH, { G.cstr(ctx, name, 0), 0 })
-    hashes[name] = h
+    -- A 0 means the game couldn't hash it yet (too early in loading): ask
+    -- again next time instead of keeping a hash that matches nothing.
+    if h ~= 0 then hashes[name] = h end
   end
   return h
 end

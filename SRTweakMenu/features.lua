@@ -1362,6 +1362,8 @@ category("Visual", {
     help = "Pauses the world while the menu or the free camera is in use.",
     update = function()
       local frozen = MENU_OPEN() or FREECAM.flying()
+      -- (not frozen while Bullet Time has the world slowed: it's Bullet Time's to set)
+      if not frozen and F.BT and F.BT.owns_time then return end
       wml.write_f32(G.TIME_DIV, frozen and 100000 or 1.0)
     end,
     off = function() wml.write_f32(G.TIME_DIV, 1.0) end },
