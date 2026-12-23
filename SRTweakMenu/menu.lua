@@ -425,16 +425,22 @@ local function activate(ctx, row)
 end
 
 -- ------------------------------------------------------------- input
--- Keys repeat while held: first after 14 updates, then every 4.
+-- Keys repeat while held: first after 0.28 s, then every 0.08 s. In seconds,
+-- not updates: updates follow the frame rate, and with Saints Reborn's cap off
+-- (250+ a second) a single tap lasted long enough to repeat several times.
+local REPEAT_FIRST, REPEAT_NEXT = 0.28, 0.08
 local held = {}
 local function repeating(name, down)
   if not down then held[name] = nil return false end
+  local now = os.clock()
   local h = held[name]
-  if not h then held[name] = 14 return true end
-  h = h - 1
-  if h <= 0 then held[name] = 4 return true end
-  held[name] = h
-  return false
+  if not h then held[name] = { left = REPEAT_FIRST, last = now } return true end
+  -- (one long frame counts as 0.05 s, so a hitch during a tap doesn't repeat it)
+  h.left = h.left - math.min(0.05, now - h.last)
+  h.last = now
+  if h.left > 0 then return false end
+  h.left = REPEAT_NEXT
+  return true
 end
 
 local pad_prev = 0

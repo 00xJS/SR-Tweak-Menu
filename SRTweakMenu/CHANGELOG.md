@@ -1,5 +1,11 @@
 # SR Tweak Menu - changes
 
+## 2.10.2
+
+- One tap of an arrow key or the D-pad moves the menu one row at any frame
+  rate. With the frame rate cap off the cursor ran away, because holding a key
+  was timed in frames.
+
 ## 2.10.1
 
 - Loads in Saints Reborn 1.3. Its two DLLs refused the new game version, so the

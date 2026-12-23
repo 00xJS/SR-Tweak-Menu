@@ -883,6 +883,38 @@ do
   assert(looks[2] == "clear", "look not cleared")
 end
 
+-- Holding a key: a tap is one step at any frame rate, and a held key repeats at
+-- the same speed at any frame rate (it was timed in updates: with the frame
+-- rate cap off, one tap moved several rows).
+do
+  local MENU = require("menu")
+  local real_clock, now = os.clock, 1000
+  os.clock = function() return now end
+  if not MENU.is_open() then press("F5") end
+  local function steps(key, fps, seconds, hitch)
+    local moves, at = 0, MENU.current()
+    keys_down[key] = true
+    for i = 1, math.floor(seconds * fps + 0.5) do
+      update(1)
+      now = now + ((hitch and i == 1) and hitch or 1 / fps)
+      if MENU.current() ~= at then moves, at = moves + 1, MENU.current() end
+    end
+    keys_down[key] = nil; update(1); now = now + 1 / fps
+    return moves
+  end
+  for _, fps in ipairs({ 30, 60, 120, 300, 1000 }) do
+    for _, key in ipairs({ "DOWN", "UP" }) do
+      local n = steps(key, fps, 0.12)
+      assert(n == 1, string.format("a 0.12 s tap of %s at %d fps moved %d rows", key, fps, n))
+    end
+    local n = steps("DOWN", fps, 1.0)
+    assert(n >= 8 and n <= 11, string.format("DOWN held 1 s at %d fps moved %d rows", fps, n))
+  end
+  assert(steps("DOWN", 60, 0.12, 2.0) == 1, "a tap over a 2 s hitch moves one row")
+  os.clock = real_clock
+  print("menu key repeat: one row per tap, same speed at 30 to 1000 fps OK")
+end
+
 -- Free camera: pushes mode 5, writes position/rows/FOV each update, moves
 -- with W, pops mode 5 on exit.
 do
