@@ -1,5 +1,10 @@
 # SR Tweak Menu - changes
 
+## 2.10.1
+
+- Loads in Saints Reborn 1.3. Its two DLLs refused the new game version, so the
+  on-screen menu and Weapon Switch didn't start there.
+
 ## 2.10.0
 
 New, from itsMJQ's 2.6.150 (each off until you switch it on):

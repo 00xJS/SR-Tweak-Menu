@@ -86,8 +86,9 @@ static void on_frame(void* user) {
   api->write_u32(MAILBOX + 0x20, seq);
 }
 
+/* Only WmlApi is used, and it is the same in mod API 1 (game on SDK v0.10) and 2 (v0.15). */
 WML_EXPORT int wml_mod_init(const WmlApi* loader, const WmlMod* mod) {
-  if (!loader || loader->version != WML_API_VERSION || loader->size < sizeof(WmlApi) || !loader->overlay_text) return 1;
+  if (!loader || loader->version < 1 || loader->size < sizeof(WmlApi) || !loader->overlay_text) return 1;
   api = loader;
   self = mod;
   if (!mailbox_ok()) {

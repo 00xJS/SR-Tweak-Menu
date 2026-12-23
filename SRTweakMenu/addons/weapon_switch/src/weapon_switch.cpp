@@ -894,8 +894,9 @@ std::string KeyList() {
 
 extern "C" WML_EXPORT int wml_mod_init(const WmlApi* api, const WmlMod* mod) {
   // Everything used unconditionally is in the original table. take_key is a
-  // later addition, used only when the loader has it.
-  if (api == nullptr || api->version != WML_API_VERSION ||
+  // later addition, used only when the loader has it. SR Tweak Menu: the table is
+  // the same in mod API 1 (game on SDK v0.10) and 2 (v0.15), so both are accepted.
+  if (api == nullptr || api->version < 1 ||
       api->size < offsetof(WmlApi, overlay_text)) {
     return 2;
   }
