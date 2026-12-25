@@ -39,6 +39,13 @@ do
   end
 end
 F.BT = BT
+-- Christmas snow (snow.lua), guarded the same way.
+do
+  local ok, mod = pcall(require, "snow")
+  local okS, err = ok, mod
+  if ok then okS, err = pcall(function() mod.setup(F); mod.install() end) end
+  if not okS then wml.log("Christmas snow: couldn't start: " .. tostring(err)) end
+end
 -- Saved places on the Teleport tab (myplaces.lua).
 local MYPLACES = require("myplaces")
 MYPLACES.setup(F)

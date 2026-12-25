@@ -59,7 +59,7 @@ local TABS = {
       { "car_free_cam", "car_cam_reset", "car_cam_reset_stopped", "car_cam_follow", "car_cam_nose", "driveby_cam", "no_entry_swing", "speed_fov" }),
     "spawn_vehicle", "remove_vehicles", "garage", "boom" } },
   { "World", {
-    "weather", "sky_type", "no_fog", "hour", "freeze_clock", "clear", "restore_traffic", "stores_24_7", "free_shopping",
+    "weather", "christmas_snow", "snow_amount", "snow_ground", "snow_tracks", "snow_ice", "sky_type", "no_fog", "hour", "freeze_clock", "clear", "restore_traffic", "stores_24_7", "free_shopping",
     page("world_people", "People", "Spawn people and crowds, what everybody does, and how gangs and police come at you.",
       { "spawn_person", "crowd_small", "crowd_big", "remove_people", "everybody", "drop", "kill_all", "burn_all", "explode_all", "gang_civ_cars", "no_guns" }),
     page("world_drops", "Drops", "Cash and weapons around you, money rain, and how often the dead drop cash.",

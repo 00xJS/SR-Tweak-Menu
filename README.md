@@ -102,7 +102,8 @@ pages; every row has a help line in the menu.
   garage, Destroy vehicle
 
 ### World
-- Weather, Sky, No fog, Time of day, Freeze time, Clear streets, Restore
+- Weather, Christmas snow (Snowfall, White ground, Muddy tracks,
+  Frozen water), Sky, No fog, Time of day, Freeze time, Clear streets, Restore
   streets, Stores open 24/7, Free shopping
 - **People:** Spawn person (188), Spawn 10 random people, Spawn a crowd (40),
   Remove spawned people, Everybody... (dance, pose and more), Ragdoll all

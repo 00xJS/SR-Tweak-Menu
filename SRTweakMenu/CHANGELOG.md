@@ -1,5 +1,19 @@
 # SR Tweak Menu - changes
 
+## 2.11.0
+
+- World > Christmas snow: snow falls on a white Stilwater. Roads, sidewalks,
+  grass and flat roofs turn white over a few seconds, trees lose their leaves,
+  and cars near you cut muddy tracks through it and throw dirt. Snowfall
+  (light, steady, heavy), White ground and Muddy tracks are their own rows, and
+  so is Frozen water: the river, sea, lakes and ponds turn to ice you can walk
+  and drive on. The Weather row picks the sky while it snows (Overcast if it's
+  on Default).
+  Off by default; no game files are changed, and switching it off puts
+  everything back.
+- Free camera: rain and falling snow follow the camera. They stayed where it
+  was switched on.
+
 ## 2.10.2
 
 - One tap of an arrow key or the D-pad moves the menu one row at any frame

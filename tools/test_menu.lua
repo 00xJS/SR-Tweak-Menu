@@ -230,7 +230,7 @@ assert(hooks[0x824470D0], "damage hook missing")
 -- Everything starts off: toggles off, sliders at the game's own value -
 -- except the Quality of life rows meant to be on (mod.ini says so).
 local F0 = require("features")
-local STARTS_ON = { crouch_moving = true, car_free_cam = true }
+local STARTS_ON = { crouch_moving = true, car_free_cam = true, snow_ground = true, snow_tracks = true, snow_ice = true }
 for _, cat in ipairs(F0.categories) do
   for _, it in ipairs(cat.items) do
     if it.kind == "toggle" and it.id ~= "master" then
@@ -949,6 +949,12 @@ do
   local flown = read_f32(CAM + 52)
   F.FREECAM.before_update()
   assert(read_f32(CAM + 52) == 20 and read_f32(CAM + 64) == 20, "camera not put back before the update")
+  -- (but rain and falling snow go round the camera you see, and nothing else notices)
+  local rain_at
+  local rc = make_ctx(); rc.call_original = function() rain_at = read_f32(CAM + 52) end
+  hooks[0x82148EF8](rc)
+  assert(math.abs(rain_at - flown) < 0.5, "rain placed where flying started, not at the camera: " .. rain_at)
+  assert(read_f32(CAM + 52) == 20, "the rain left the camera moved")
   update(1)
   assert(math.abs(read_f32(CAM + 52) - flown) < 0.5, "flown view not written after the update")
   -- A: play from the shot. The pad goes to the game and the camera stays.
@@ -2213,6 +2219,161 @@ do
   F.items.bt_colour.v = false; F.items.bt_vignette.v = false
   BT.clock = os.clock
   print("bullet time: Insert, meter, headshot refill, looks on their own rows, freeze world and restore OK")
+end
+
+-- Christmas snow: ground textures white (their smaller copies too), the small texture tucked in
+-- beside one and the wall left alone, rain turned to snow, cars' wheels leaving stretched mud marks,
+-- and every byte back when it's off.
+do
+  local SNOW = require("snow")
+  local TABLE, PACK, SIZE = 0x4A000000, 0x4A100000, 0x40000
+  local names = { { "Ter_SideWlk03_co.tga", 0x1000, 256, 256, 0x190, 0x20 }, { "a_door.tga", 0x1000, 64, 64, 0x190, 0x10 },
+    { "a_wall.tga", 0x11000, 128, 128, 0x190, 0x20 }, { "Ter_Street01_co.tga", 0x19000, 64, 64, 0x192, 0x10 },
+    { "rain_heavy.tga", 0x1D000, 64, 64, 0x191, 0x10 }, { "ds_skidmark01.tga", 0x21000, 64, 64, 0x192, 0x10 } }
+  write_u32(0x832B9564, TABLE); write_u32(0x83710380, 2)
+  write_u32(TABLE + 12 + 4, SIZE); write_u32(TABLE + 12 + 8, PACK)
+  write_u16(PACK + 20, #names)
+  for i, t in ipairs(names) do
+    local e = PACK + 24 + (i - 1) * 72
+    write_u32(e, PACK + t[2]); write_u16(e + 4, t[3]); write_u16(e + 6, t[4]); write_u16(e + 8, t[5]); write_u8(e + 20, t[6])
+    for k = 1, #t[1] do write_u8(e + 22 + k, t[1]:byte(k)) end
+  end
+  local seed = 7
+  for a = PACK + 0x1000, PACK + 0x22000, 4 do seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF; write_u32(a, (seed * 5) & 0xFFFFFFFF) end
+  -- the rain table: two levels, the second the heavy one
+  local RAIN, HANDLE = 0x4A080000, 0x1234
+  write_u32(0x8370D194, RAIN); write_u32(0x8370D190, 2)
+  for a = RAIN, RAIN + 124, 4 do write_f32(a, 0.2) end
+  write_f32(RAIN + 64, 1.0); write_u32(RAIN + 64 + 60, HANDLE)
+  write_u32(0x827D0AD8, 15000); write_u32(0x827AC1B4, 5); write_u32(0x827AC1B8, 6)
+  local before = {}
+  for a = PACK, PACK + SIZE - 4, 4 do before[a] = read_u32(a) end
+  for a = RAIN, RAIN + 124, 4 do before[a] = read_u32(a) end
+  local real_clock, now = os.clock, 5000
+  os.clock = function() now = now + 0.01 return now end
+  -- one area: a ground material with a dark tint, a wall's, and water
+  local LEVEL, MATS, LIST = 0x4A200000, 0x4A201000, 0x4A202000
+  write_u32(0x829A97E8, 1); write_u32(0x829A97E8 + 16, LEVEL); write_u32(LEVEL + 256, MATS)
+  write_u8(LEVEL + 8, 3); write_u32(LEVEL + 372, 22)      -- (the area with the sea)
+  write_u16(MATS, 3); write_u32(MATS + 4, LIST)
+  local BITMAPS = 0x4A210000
+  local had_bitmaps = read_u32(0x832B6024); write_u32(0x832B6024, BITMAPS)
+  write_u32(BITMAPS + 1 * 20 + 4, PACK + 24); write_u32(BITMAPS + 2 * 20 + 4, PACK + 24 + 2 * 72)
+  local function material(i, tex, consts, tiling)
+    local m, at = LIST + i * 56, 0x4A203000 + i * 0x400
+    write_u32(m, 5)
+    if tex then write_u16(m + 10, 1); write_u32(m + 12, at); write_u32(at, 0x69B48F91); write_u32(at + 4, tex) end
+    for list, l in ipairs({ consts, tiling or {} }) do
+      local base = at + list * 0x100
+      write_u16(m + (list == 1 and 40 or 28), #l); write_u32(m + (list == 1 and 44 or 32), base)
+      for k, c in ipairs(l) do write_u32(base + (k - 1) * 24, c[1]); for q = 0, 3 do write_f32(base + (k - 1) * 24 + 8 + q * 4, c[2]) end end
+    end
+    return at + 0x108, at + 0x208
+  end
+  local ground_tint = material(0, 1, { { 0x03E0B860, 0.25 } })
+  local wall_tint = material(1, 2, { { 0x03E0B860, 0.25 } })
+  local water, waves = material(2, nil, { { 0x2EDB7252, 0.2 }, { 0xDE91B218, 0.8 } }, { { 0x8BB974CD, 5 } })
+  for a = LEVEL, LEVEL + 0x5000, 4 do before[a] = read_u32(a) end
+  -- the ice: a body made from a mesh, with ground's type and no owner
+  local BODIES, made, gone, stuff = 0x82FAF1B8, nil, nil, nil
+  FAKE[0x826CE460] = function(ctx) stuff = { ctx.regs[3], ctx.regs[4], ctx.regs[5] } end
+  write_u32(0x827E79A8, 0x10005); write_u32(0x827E799C, 0x10002)
+  local had_alloc = FAKE[0x8271B570]
+  FAKE[0x8271B570] = function(ctx) ctx.regs[3] = 0x4C000000 end
+  FAKE[0x822500D8] = function(ctx)
+    made = { tree = ctx.regs[3], mesh = ctx.regs[4], n = ctx.regs[5], owner = ctx.regs[6], kind = read_u32(0x827E79A8) }
+    write_u32(BODIES + 7 * 16, 0x4C900000); ctx.regs[3] = 7
+  end
+  FAKE[0x822503E8] = function(ctx) gone = ctx.regs[3]; write_u32(BODIES + 7 * 16, 0) end
+  F.items.snow_ice.v = true
+  write_u8(P + 124, 0x80)
+  F.items.weather.v = 3
+  F.items.snow_ground.v, F.items.snow_tracks.v, F.items.snow_amount.v = true, true, 2
+  F.items.christmas_snow.v = true
+  update(80)
+  assert(SNOW.on and SNOW.waiting() == 0 and SNOW.stats.textures == 2, "two ground textures covered: " .. SNOW.stats.textures)
+  local function light(c) return ((c >> 11) & 31) / 31 end
+  local function average(from, blocks, step, off)
+    local s = 0
+    for i = 0, blocks - 1 do s = s + light(read_u16(PACK + from + i * step + off)) end
+    return s / blocks
+  end
+  assert(average(0x1000, 4096, 8, 0) > 0.7, "the sidewalk is white")
+  assert(average(0x1000 + 0x8000, 1024, 8, 0) > 0.7, "its half size copy too")
+  local small = 0
+  for by = 0, 15 do for bx = 0, 15 do small = small + light(read_u16(PACK + 0x1000 + 0xA000 + SNOW.tiled(bx, by, 16, 8))) / 256 end end
+  assert(small > 0.7, "and the 64 pixel one")
+  small = 0
+  for by = 0, 15 do for bx = 0, 15 do small = small + light(read_u16(PACK + 0x19000 + 8 + SNOW.tiled(bx, by, 16, 16))) / 256 end end
+  assert(small > 0.7, "the street (DXT5) is white")
+  for by = 0, 15 do for bx = 0, 15 do
+    local a = PACK + 0x1000 + 0xB000 + SNOW.tiled(bx, by, 16, 8)
+    assert(read_u32(a) == before[a] and read_u32(a + 4) == before[a + 4], "the door beside it is left alone")
+  end end
+  for a = PACK + 0x11000, PACK + 0x18FFC, 4 do assert(read_u32(a) == before[a], "the wall is left alone") end
+  for i = 0, 1 do for _, c in ipairs({ 4, 24, 44 }) do
+    assert(read_u32(RAIN + i * 64 + c + 16) == HANDLE and read_f32(RAIN + i * 64 + c) < 0.06, "every cone slow, with the flakes")
+  end end
+  assert(read_f32(ground_tint) > 0.75, "a dark tinted ground is lifted: " .. read_f32(ground_tint))
+  assert(read_f32(wall_tint) == 0.25, "a wall's tint is left alone")
+  assert(read_f32(water) > 0.6 and read_f32(water + 24) == 1 and read_f32(waves) == 0, "the water is pale, solid and still")
+  assert(not made, "no ice over a swimmer")
+  write_u8(P + 124, 0); update(40)
+  assert(made and made.n == 1 and made.owner == 3 and made.kind == 0x10002, "ice made as ground of the area with the sea")
+  assert(stuff and stuff[1] == 0x4C900000 and stuff[2] == 5 and stuff[3] == 0, "its surface said outright")
+  assert(read_u32(0x827E79A8) == 0x10005, "the shelters' own type back")
+  assert(read_u32(made.tree) == 0x50504F4D and read_u32(made.mesh) == 1283 and read_u32(made.mesh + 8) == 1230, "its tree and mesh in memory")
+  local top = read_u32(made.mesh + 12)
+  for i = 0, 1230 * 3 - 1 do assert(read_u32(top + i * 4) < 1283, "corners in range") end
+  -- a car driving: its wheels count as skidding, the marks are long and squeezed back to the tyre
+  local CAR, seen, marks = 0x4B000000, nil, {}
+  write_u8(CAR + 220 + 50080, 1); write_u32(CAR + 220 + 44064, 4); write_f32(CAR + 220 + 44100, 0.02)
+  local MATRIX = 0x4B100000
+  for i = 0, 8 do write_f32(MATRIX + i * 4, i % 4 == 0 and 1 or 0) end
+  local function with(ctx, f) ctx.call_original = f; return ctx end
+  local function drive(x)
+    write_f32(CAR + 20, x)
+    local c = make_ctx(); c.regs[3] = CAR
+    seen = nil
+    hooks[0x825528D8](with(c, function()
+      seen = { read_f32(CAR + 220 + 44100), read_u32(0x827AC1B4) }
+      local m = make_ctx(); m.fregs[1], m.fregs[2] = 1, 0.25
+      hooks[0x825519F0](with(m, function(mm)
+        local k = make_ctx(); k.regs[7] = MATRIX; k.fregs[1] = mm.fregs[2] / 2
+        hooks[0x82244078](with(k, function(kk)
+          marks[#marks + 1] = { gap = mm.fregs[2], radius = kk.fregs[1], across = read_f32(kk.regs[7]), up = read_f32(kk.regs[7] + 16), along = read_f32(kk.regs[7] + 32) }
+        end))
+      end))
+    end))
+  end
+  drive(0); now = now + 0.2; drive(4)
+  assert(seen[1] == 1 and seen[2] == 6, "moving wheels lay marks and throw dirt")
+  local m = marks[#marks]
+  assert(m.gap == SNOW.TRACK_LENGTH and m.radius * 2 > m.gap and m.across > 4 and m.up == 1 and m.along == 1, "long marks as wide as the tyre")
+  assert(read_f32(MATRIX) == 1 and math.abs(read_f32(CAR + 220 + 44100) - 0.02) < 1e-6 and read_u32(0x827AC1B4) == 5, "the car's own values back after")
+  now = now + 0.2; drive(4); now = now + 0.2; drive(4)
+  assert(seen[1] == 0, "a parked car lays none")
+  assert(read_u32(0x827D0AD8) == SNOW.TRACK_LIFE, "tracks last")
+  -- a pack that comes back fresh to the same place is covered again
+  for a = PACK + 0x1000, PACK + 0x10FFC, 4 do write_u32(a, before[a]) end
+  update(80)
+  assert(average(0x1000, 4096, 8, 0) > 0.7, "white again after its area streams back in")
+  -- the rain loop hears no rain while it snows; the rest still does
+  local function heard() local v; local c = make_ctx(); c.call_original = function() v = read_f32(0x8370D178) end; hooks[0x820FDAE8](c); return v end
+  write_f32(0x8370D178, 0.65)
+  local while_snowing, kept_rain = heard(), read_f32(0x8370D178)
+  assert(while_snowing == 0 and math.abs(kept_rain - 0.65) < 1e-6, "snow should be quiet, and still fall")
+  F.items.christmas_snow.v = false; update(2)
+  for a, v in pairs(before) do assert(read_u32(a) == v, string.format("%08X not put back", a)) end
+  assert(read_u32(0x827D0AD8) == 15000 and not SNOW.on, "tracks' time back")
+  assert(math.abs(heard() - 0.65) < 1e-6, "real rain should be heard again")
+  assert(gone == 7 and not SNOW.frozen(), "the ice taken away")
+  FAKE[0x8271B570] = had_alloc; write_u32(0x832B6024, had_bitmaps); write_u32(0x829A97E8, 0)
+  assert(scripts[#scripts]:find("set_weather%(1,"), "the menu's own weather back: " .. scripts[#scripts])
+  F.items.weather.v = 1
+  write_u32(0x832B9564, 0); write_u32(0x83710380, 0)
+  os.clock = real_clock
+  print("christmas snow: ground, copies, neighbours, tints, ice, flakes, tracks and restore OK")
 end
 
 -- Free camera refuses while SR Creator's build camera flies (both push the same camera).

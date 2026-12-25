@@ -111,6 +111,17 @@ function FC.before_update()
   put_pose(at, r, u, f)
 end
 
+-- Rain and falling snow are placed round the camera by one routine of the update (0x82148EF8, camera
+-- +44). It gets to see where the free camera really is, or they'd stay where it was switched on.
+local RAIN = 0x82148EF8
+G.hook(RAIN, function(ctx)
+  if not FC.on or not FC.pos or read_u32(CAM) ~= MODE_FREE then return ctx:call_original() end
+  local seen = get(CAM + 44)
+  put(CAM + 44, FC.pos)
+  ctx:call_original()
+  put(CAM + 44, seen)
+end)
+
 function FC.enter(ctx)
   if FC.on then return true end
   -- (cutscenes too: the free camera goes on top of the cutscene's own)
