@@ -6588,8 +6588,11 @@ end)
 -- The loaded character model with this stream id (what attaching needs).
 local function resident(ctx, id)
   if (G.call(ctx, G.MODEL_RESIDENT, { id }) & 0xFF) == 0 then return false end
-  for i = 0, 23 do
-    if read_u32(G.MODEL_RESIDENT_TABLE + i * 112 + 108) == id then return true end
+  -- body_places.txt moves the table: its old place then holds a mark, the address and the count.
+  local at, count = G.MODEL_RESIDENT_TABLE, 24
+  if read_u32(at) == 0xF1504C43 then at, count = read_u32(at + 4), read_u32(at + 8) end
+  for i = 0, count - 1 do
+    if read_u32(at + i * 112 + 108) == id then return true end
   end
   return false
 end
