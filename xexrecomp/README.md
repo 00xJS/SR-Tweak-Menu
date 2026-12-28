@@ -28,6 +28,15 @@ To remove it, delete `winmm.dll` and `mods\SRTweakMenu`. The functions added to
 - Bloom, and the part of the filters that goes beyond colour
 - SR Creator, and the menu's Creator tab
 
+## Saves from Saints Reborn
+
+You can copy a Saints Reborn save over. Saints Reborn adds sliders to the character page, so without the menu
+such a character has black skin here. The menu puts skin and hair right when the save loads and doesn't touch the
+save itself. Body Type and the movement and voice choices of Saints Reborn's own character page aren't there.
+
+Don't save over a Saints Reborn save here with the menu taken out: the wrong skin would then be stored. Keep a
+copy of the original save.
+
 ## How it works
 
 - Windows loads `winmm.dll` from the game's folder. It passes every call on to Windows' own.

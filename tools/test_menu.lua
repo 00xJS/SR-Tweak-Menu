@@ -2404,6 +2404,39 @@ do
   print("free camera off in the menu: the menu keeps its keys OK")
 end
 
+-- A character saved in Saints Reborn (more sliders) on a port with the game's own list: hair and skin
+-- get back to 67 to 69, everything else and every other save goes through untouched.
+do
+  local APPLY, PAIRS, had_count, before = 0x82491388, 0x48000000, read_u32(G.MORPH_COUNT), hooks[0x82491388]
+  require("reborn_saves").install()
+  local function apply(n, total, value)
+    write_u32(G.MORPH_COUNT, total)
+    for i = 0, n - 1 do write_u32(PAIRS + i * 8, i); write_f32(PAIRS + i * 8 + 4, value(i)) end
+    local c, got = make_ctx(), {}
+    c.regs[3], c.regs[4], c.regs[5] = PAIRS, n, 0x49000000
+    c.call_original = function(x)
+      for i = 0, x.regs[4] - 1 do got[read_u32(x.regs[3] + i * 8)] = read_f32(x.regs[3] + i * 8 + 4) end
+      got.n, got.at, got.record = x.regs[4], x.regs[3], x.regs[5]
+    end
+    hooks[APPLY](c)
+    for i = 0, n - 1 do assert(read_u32(PAIRS + i * 8) == i and read_f32(PAIRS + i * 8 + 4) == value(i), "the save was changed") end
+    return got
+  end
+  for _, n in ipairs({ 71, 78, 81 }) do
+    local got = apply(n, 70, function(i) return i / 128 end)
+    assert(got.n == 70 and got.record == 0x49000000, "70 sliders expected")
+    for i = 0, 66 do assert(got[i] == i / 128, "slider " .. i .. " moved") end
+    for i = 0, 2 do assert(got[67 + i] == (n - 3 + i) / 128, "hair and skin of a save with " .. n) end
+  end
+  -- a very dark character made with the game's own list has three zeros too, and keeps them
+  local dark = apply(70, 70, function(i) return i < 67 and 0.5 or 0 end)
+  assert(dark.at == PAIRS and dark.n == 70 and dark[68] == 0 and dark[69] == 0, "a dark character was changed")
+  assert(apply(81, 81, function() return 0.25 end).at == PAIRS, "the long list with the long list was changed")
+  assert(apply(75, 70, function() return 0.25 end).at == PAIRS, "an unknown list was changed")
+  write_u32(G.MORPH_COUNT, had_count); hooks[APPLY] = before
+  print("characters saved in Saints Reborn: hair and skin in their place OK")
+end
+
 -- Infinite ammo on SaintsRow-XEXRecomp: on again before the game's own work, whatever the port wrote.
 do
   local AMMO, it, seen = G.VAR.UNLIMITED_AMMO, F.items.infinite_ammo, nil

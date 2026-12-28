@@ -30,6 +30,7 @@ for _, addr in ipairs({
     0x822826B0, 0x821FF480,  -- juiced.lua skip_intro
     0x822861F0, 0x822BCDD8,  -- juiced.lua load_last_save
     0x82533DA8,              -- juiced.lua BRAKE_INPUT
+    0x82491388,              -- reborn_saves.lua, only where wml.host is set
     0x82475548, 0x82456550, 0x82629DE8, 0x82449708,  -- addons/fine_aim
   }) do seen[addr] = true end
 
