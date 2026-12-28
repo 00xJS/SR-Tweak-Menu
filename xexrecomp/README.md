@@ -1,0 +1,47 @@
+# SR Tweak Menu on SaintsRow-XEXRecomp
+
+[SaintsRow-XEXRecomp](https://github.com/TGP482/SaintsRow-XEXRecomp) is another PC port of Saints Row (2006).
+It runs the same disc version as Saints Reborn, so nearly every address the menu uses is the same there. What it
+doesn't have is script mods. `winmm.dll`, built from this folder, adds them.
+
+**State: a first version. It passes the test below, in a stand-in program without the game. It has not run in the
+game yet.**
+
+## Install
+
+You need the USA disc's files and no Title Update (the menu switches itself off with one).
+
+1. Copy `winmm.dll` and `mods` into the folder with `SaintsRow.exe`. Keep the `compiler` folder there.
+2. Start the game. The first start compiles the game's code again, once, which takes some minutes.
+3. Open the menu with **F9**, or hold RB (R1) and press D-pad Down. (F5 is one of the port's own keys.)
+
+`mods\wml.log` says what happened. A line with `OFF:` names the reason if the menu isn't there.
+
+To remove it, delete `winmm.dll` and `mods\SRTweakMenu`. The functions added to
+`compiler\config\game.overrides` do no harm; the list from before is next to it as `game.overrides.before-mods`.
+
+## What isn't there
+
+- Whatever changes game files: Movement styles and variants, Nitrous in every vehicle, the rewards kept in your
+  save, Clothing mods, the vehicle and damage numbers in `mod.ini`
+- Weapon switch (the port has its own number keys) and the plain text look, which are DLLs made for Saints Reborn
+- Bloom, and the part of the filters that goes beyond colour
+- SR Creator
+
+## How it works
+
+- Windows loads `winmm.dll` from the game's folder. It passes every call on to Windows' own.
+- The port compiles the game's code on the player's PC and takes shortcuts between functions.
+  `compiler\config\game.overrides` is its own list of functions that may be replaced and so get none. The loader adds
+  the functions named in each mod's `hooks.txt`, and has the port compile again if the list grew.
+- Once `SaintsRow.dll` is loaded, it is checked (disc version, no Title Update, tables). On the game's first frame
+  each `mods\<mod>\main.lua` with a `mod.ini` starts, with the `wml` functions of Saints Reborn's mod loader that
+  the menu uses. `wml.host` is set, so a mod can tell where it is.
+
+If the menu hooks a new function, run `python -I tools/run_lua.py tools/list_hooks.lua SRTweakMenu xexrecomp/hooks.txt`.
+A forgotten one is off on the first start; the loader notes it in `mods\wml_hooks.txt` and the next start has it.
+
+## Build and test
+
+`build.sh` builds the loader, `package.py` puts the files to copy together, `test/run.sh` tests both without the game.
+Each says at its top what it needs.

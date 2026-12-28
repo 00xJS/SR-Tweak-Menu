@@ -689,3 +689,19 @@ do
   F.apply_aim_button()
   F.apply_precise_turning()
 end
+
+-- ------------------------------------------------------------ SaintsRow-XEXRecomp
+--
+-- Its loader (xexrecomp/) sets wml.host. It can't change the game's packfiles, run
+-- the two DLLs or set the port's post-process look, so rows that need those are out
+-- of sight there.
+if wml.host then
+  local function out() return true end
+  for _, id in ipairs({ "weapon_switch", "nitro_all", "bloom", "rewards_header", "reward_bulletproof", "reward_blastproof",
+      "reward_crashproof", "reward_police_forget", "reward_gangs_forget", "customize_clothing_mods", "style_movement" }) do
+    if F.items[id] then F.items[id].hidden = out end
+  end
+  for id, it in pairs(F.items) do
+    if type(id) == "string" and id:match("^move_part_") then it.hidden = out end
+  end
+end

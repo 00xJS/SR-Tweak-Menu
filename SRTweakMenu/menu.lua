@@ -27,7 +27,7 @@ local S = wml.setting
 -- text, silent, or itsMJQ's game look - the menu drawn with the game's own
 -- interface (gameui.lua: its fonts, menu pictures and sounds).
 local GAMEUI = require("gameui")
-local style_game = tostring(S("menu_style", "text")):lower() == "game"
+local style_game = wml.host ~= nil or tostring(S("menu_style", "text")):lower() == "game"
 local retry_at = 0
 local UI = setmetatable({ sound = function(ctx, name) if style_game then GAMEUI.sound(ctx, name) end end }, { __index = GAMEUI })
 
@@ -233,8 +233,8 @@ end
 local function check_dll()
   if not use_overlay then M.dll = false return end
   local had = M.dll
-  M.dll = wml.read_u32(MAILBOX) == MAGIC
-  if M.dll ~= had then wml.log(M.dll and "menu: overlay DLL found" or "menu: overlay DLL not found; HUD messages instead") end
+  M.dll = wml.read_u32(MAILBOX) == MAGIC or wml.host ~= nil   -- (the game look shows its own messages)
+  if M.dll ~= had and not wml.host then wml.log(M.dll and "menu: overlay DLL found" or "menu: overlay DLL not found; HUD messages instead") end
 end
 
 -- ------------------------------------------------------------- open/close
@@ -1014,6 +1014,7 @@ end
 F.add_rows("Settings", "master", {
   { id = "menu_look", label = "Menu look", kind = "choice", needs = "none", options = { "Plain text", "Game style" },
     v = style_game and 2 or 1, nosave = true,
+    hidden = function() return wml.host ~= nil end,   -- (no plain text there)
     help = "Plain text, or the game's own menu look (its fonts, gold bar, menu box and sounds) by itsMJQ. Switch to Game style again to retry it after a drawing problem.",
     change = function(ctx, p, v, it)
       M.set_style(it.v == 2 and "game" or "text")
