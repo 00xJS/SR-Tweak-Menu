@@ -2386,4 +2386,39 @@ do
   print("free camera vs SR Creator build camera: refused OK")
 end
 
+-- Free camera switched off with Enter in the open menu: the menu keeps Enter (given back while still
+-- held, the game reads it as A, and the menu would switch the camera on again).
+do
+  local MENU, FREECAM, it = require("menu"), require("freecam"), F.items.free_cam
+  if not MENU.is_open() then press("F5") end
+  local front, a, b = read_u32(G.FRONT_END), read_u32(G.MENU_A), read_u32(G.MENU_B)
+  write_u32(G.FRONT_END, 0); write_u32(G.MENU_A, 0); write_u32(G.MENU_B, 0)
+  write_u32(0x827D9778, 5)
+  F.toggle(make_ctx(), it)
+  assert(it.v and FREECAM.on and taken["ENTER"], "free camera not on")
+  F.toggle(make_ctx(), it)
+  assert(not it.v and not FREECAM.on, "free camera not off")
+  assert(taken["ENTER"] and taken["W"], "the open menu lost its keys with the free camera")
+  assert(not taken["ALT"], "the free camera kept a key that isn't the menu's")
+  write_u32(G.FRONT_END, front); write_u32(G.MENU_A, a); write_u32(G.MENU_B, b)
+  print("free camera off in the menu: the menu keeps its keys OK")
+end
+
+-- Infinite ammo on SaintsRow-XEXRecomp: on again before the game's own work, whatever the port wrote.
+do
+  local AMMO, it, seen = G.VAR.UNLIMITED_AMMO, F.items.infinite_ammo, nil
+  local function frame()
+    wml.write_u8(AMMO, 0)
+    local c = make_ctx(); local real = c.call_original
+    c.call_original = function(...) seen = wml.read_u8(AMMO); return real(...) end
+    hooks[0x82209E30](c)
+  end
+  local had = wml.host
+  wml.host = "SaintsRow-XEXRecomp"
+  it.v = true; frame(); assert(seen == 1, "infinite ammo isn't on while the game runs")
+  it.v = false; frame(); frame(); assert(seen == 0, "infinite ammo stays on")
+  wml.host = had
+  print("infinite ammo over the port's own setting OK")
+end
+
 print("OK")

@@ -497,6 +497,7 @@ function G.in_front_end() return read_u32(G.FRONT_END) ~= 0 end
 -- The vehicle the player sits in (object, handle), or nil. The same test
 -- the keyboard controls use.
 function G.vehicle_object(p)
+  if p == 0 then return nil end
   if read_u32(p + G.P.NOT_DRIVING) ~= 0 then return nil end
   local handle = read_u32(p + G.P.VEHICLE)
   if handle == 0 or (read_u8(p + G.P.VEHICLE_BYTE) & 0x10) ~= 0 then return nil end

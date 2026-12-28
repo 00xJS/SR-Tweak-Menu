@@ -56,10 +56,11 @@ for start in 1 2 3; do
     expect "$out" "side thread got" 0
     expect "$log" "(MH_OK)" 1
     expect "$log" "couldn't hook" 0
+    expect "$log" "could not hook" 0
     expect "$log" "FAILED" 0
     expect "$log" "an error on purpose" 1
     [ "$(grep -c "Lua error" "$log")" = 1 ] || { echo "FAILED: Lua errors"; failed=1; }
-    [ "$(grep -c "probe: .* ok" "$log")" = 11 ] || { echo "FAILED: probe checks"; grep "probe:" "$log"; failed=1; }
+    [ "$(grep -c "probe: .* ok" "$log")" = 12 ] || { echo "FAILED: probe checks"; grep "probe:" "$log"; failed=1; }
     grep "on average\|another thread\|functions hooked" "$out" "$log" | sed 's/^[^:]*://'
 done
 [ $failed = 0 ] && echo "ALL OK" || exit 1

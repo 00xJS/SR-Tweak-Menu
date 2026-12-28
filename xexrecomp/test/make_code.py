@@ -33,9 +33,17 @@ SPECIAL = {
     while (n < 500 && (base[at + 2 * n] || base[at + 2 * n + 1])) n++;
     *(uint32_t*)(base + uint32_t(ctx.r[3])) = __builtin_bswap32(n * 9);
     *(uint32_t*)(base + uint32_t(ctx.r[4])) = __builtin_bswap32(20);""",
+    0x82475548: None,  # starts with an AVX instruction, see below
     0x82643430: "\n    ctx.r[3] = 1;",
     0x82641418: "\n    ctx.r[3] = 0x50020000;",
 }
+
+# A getter the way clang writes it for a processor with AVX: r3 = 0, f1 = 0.25, and not one plain instruction in
+# the first 5 bytes, which a hook has to move. The first one's address counts from where it stands.
+AVX_START = """extern "C" __attribute__((used)) const double kQuarter = 0.25;
+__attribute__((naked)) PPC_FUNC(__imp__sub_82475548) {
+    __asm__("vmovsd kQuarter(%rip), %xmm0\\n vmovsd %xmm0, 264(%rcx)\\n movq $0, 24(%rcx)\\n ret");
+}"""
 
 
 def main():
@@ -52,6 +60,9 @@ def main():
     for va in code:
         out.append(f"PPC_FUNC(__imp__sub_{va:08X});\nPPC_EXTERN_FUNC(sub_{va:08X});")
     for va in code:
+        if va == 0x82475548:
+            out.append(f"PPC_WEAK_FUNC(sub_{va:08X}, __imp__sub_{va:08X})\n{AVX_START}")
+            continue
         body = SPECIAL.get(va, "\n    ctx.f[1] = 0;" if va % 8 else "\n    ctx.r[3] = 0;")
         out.append(f"PPC_WEAK_FUNC(sub_{va:08X}, __imp__sub_{va:08X})\nPPC_FUNC(__imp__sub_{va:08X}) {{"
                    f"\n    ctx.r[11] = 0x{va:X}u; ctx.f[13] = ctx.f[1] + ctx.f[2]; ctx.r[12] = ctx.lr;{body}\n}}")

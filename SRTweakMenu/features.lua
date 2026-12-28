@@ -1875,12 +1875,13 @@ G.hook(G.ACTION_PLAY, function(ctx)
   local mine = human ~= 0 and human == read_u32(G.PLAYER)
   if mine and not F.face_actions then
     F.face_actions, F.attack_actions = {}, {}
+    -- (these lists hold a few names the game's own table hasn't got)
     for name in pairs(F.FACE.ACTIONS) do
-      local a = F.action_number(ctx, name)
+      local a = F.action_number(ctx, name, true)
       if a then F.face_actions[a] = name end
     end
     for _, name in ipairs(F.ATTACK_ACTIONS) do
-      local a = F.action_number(ctx, name)
+      local a = F.action_number(ctx, name, true)
       if a then F.attack_actions[a] = true end
     end
   end
@@ -2122,6 +2123,13 @@ local function safe(it, fn, ...)
 end
 
 function F.set_menu_open(open) F_menu_open = open end
+
+-- Before the game's own work. SaintsRow-XEXRecomp writes its own Infinite ammo setting (F10, DEBUG)
+-- over the game's switch at the start of every frame.
+function F.before_update()
+  local it = F.items.infinite_ammo
+  if wml.host and active(it) then write_u8(it.byte[1], it.byte[2]) end
+end
 
 function F.update(ctx)
   F.tick = F.tick + 1
@@ -6546,6 +6554,7 @@ function F.say_reaction(line)
 end
 function F.update_reactions(ctx, p, menu_open)
   if F.tick % 5 ~= 0 then return end
+  if p == 0 then return end   -- (the state names aren't there before a game is)
   if not F.sprint_state then F.sprint_state = state_number_of(ctx, "sprint") end
   local quiet = menu_open or G.in_cutscene() or G.screen_up()
   F.REACT.update(p, F.say_reaction, quiet, F.people_near)
@@ -7224,14 +7233,14 @@ end
 local action_numbers = {}
 local action_missed = {}   -- (a name not found is asked again after a while, not every update)
 function F.forget_actions() action_missed = {} end
-function F.action_number(ctx, name)
+function F.action_number(ctx, name, quiet)
   local n = action_numbers[name]
   if n == nil then
     local miss = action_missed[name]
     if miss and F.tick - miss < 600 and F.tick >= miss then return nil end
     n = G.call(ctx, G.ACTION_INDEX, { G.cstr(ctx, name, 0) })
     if n == 0xFFFFFFFF then
-      if not miss then wml.log("unknown action '" .. name .. "'") end
+      if not miss and not quiet then wml.log("unknown action '" .. name .. "'") end
       action_missed[name] = F.tick
       return nil
     end

@@ -270,11 +270,12 @@ local function restore_pages(ctx)
   end
 end
 M.remember_pages, M.restore_pages = remember_pages, restore_pages
+function M.hold_keys() for _, k in ipairs(TAKEN) do wml.take_key(k, M.open) end end
 local function set_open(open, how)
   if open == M.open then return end
   M.open = open
   M.free_move = false
-  for _, k in ipairs(TAKEN) do wml.take_key(k, open) end
+  M.hold_keys()
   tap_armed = 0
   UI.sound(M.ctx, open and "pause" or (how == "back" and "back" or "resume"))
   if open then

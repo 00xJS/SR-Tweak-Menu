@@ -22,6 +22,9 @@ cp "$minhook"/src/*.c "$minhook"/src/*.h "$out/minhook/"
 cp "$minhook"/src/hde/* "$out/minhook/hde/"
 sed -i.orig 's|^\( *\)copySize = HDE_DISASM((LPVOID)pOldInst, &hs);|\1memset(\&hs, 0, sizeof(hs));\n\1copySize = oldPos >= sizeof(JMP_REL) ? 0 : HDE_DISASM((LPVOID)pOldInst, \&hs);|' "$out/minhook/trampoline.c"
 grep -q 'oldPos >= sizeof(JMP_REL) ? 0' "$out/minhook/trampoline.c"
+# What AVX does start a function with (the port compiles for the player's own processor), avx_length.c measures.
+sed -i.orig 's/hde64_disasm(code, hs)/avx_disasm(code, hs)/' "$out/minhook/trampoline.c"
+grep -q 'avx_disasm(code, hs)' "$out/minhook/trampoline.c"
 
 # Every function of Windows' winmm.dll, passed on.
 sh "$here/src/winmm_exports.sh" "$here/src/winmm.txt" "$out"
@@ -30,7 +33,7 @@ warn="-Wall -Wextra -Wno-cast-function-type -Wno-unused-parameter"
 flags="-O2 -I$minhook/include -I$lua -I$here/src"
 objects=
 for f in buffer hook trampoline hde/hde64; do
-    $cc $flags -include string.h -c "$out/minhook/$f.c" -o "$out/mh_$(basename $f).o" &
+    $cc $flags -include string.h -include "$here/src/avx_length.h" -c "$out/minhook/$f.c" -o "$out/mh_$(basename $f).o" &
     objects="$objects $out/mh_$(basename $f).o"
 done
 for f in lapi lcode lctype ldebug ldo ldump lfunc lgc llex lmem lobject lopcodes lparser lstate lstring ltable ltm \
@@ -38,10 +41,11 @@ for f in lapi lcode lctype ldebug ldo ldump lfunc lgc llex lmem lobject lopcodes
     $cc $flags -include "$here/src/lua_paths.h" -c "$lua/$f.c" -o "$out/$f.o" &
     objects="$objects $out/$f.o"
 done
+$cc $flags $warn -I"$minhook/src/hde" -c "$here/src/avx_length.c" -o "$out/avx_length.o"
 $cc -c "$here/src/safe_memory.S" -o "$out/safe_memory.o"
 $cc -c "$out/winmm_exports.S" -o "$out/winmm_exports.o"
 $cxx -std=c++20 $warn $flags "-DHOST_VERSION=\"$version\"" -c "$here/src/host.cpp" -o "$out/host.o"
 wait
-$cxx -shared -static -s -Wl,--no-insert-timestamp -o "$out/winmm.dll" "$out/host.o" "$out/safe_memory.o" \
+$cxx -shared -static -s -Wl,--no-insert-timestamp -o "$out/winmm.dll" "$out/host.o" "$out/safe_memory.o" "$out/avx_length.o" \
     "$out/winmm_exports.o" $objects "$out/winmm.def" -luser32
 ls -l "$out/winmm.dll"

@@ -20,6 +20,8 @@ wml.hook(side, function(ctx)
   ctx:call_original()
   ctx:set_r(3, ctx:r(3) + 1000)
 end)
+-- one whose first instruction MinHook alone can't move
+wml.hook(0x82475548, function(ctx) ctx:call_original(); ctx:set_f(1, ctx:f(1) * 2) end)
 -- a hook inside a hook's game call, in a Lua coroutine, while the other thread runs its own
 local inner = 0
 wml.hook(0x8240B228, function(ctx) inner = inner + 1; ctx:call_original() end)
@@ -38,6 +40,11 @@ wml.hook(0x82209E30, function(ctx)
     local ok, why = pcall(ctx.call, ctx, 0x82000004)
     check("a call to no function is refused", not ok and tostring(why):find("82000004") ~= nil)
     check("the stack pointer", ctx:r(1) == 0x70100000)
+  end
+  if frames == 4 then
+    ctx:call(0x82475548)
+    check("a hook on a function that starts with AVX", ctx:f(1) == 0.5)
+    ctx:set_r(3, before)
   end
   if frames == 90 then check("hooks in hooks and threads", inner == 90 * 20 and n > 100) end
   if frames == 95 then error("an error on purpose") end

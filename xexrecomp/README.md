@@ -4,8 +4,8 @@
 It runs the same disc version as Saints Reborn, so nearly every address the menu uses is the same there. What it
 doesn't have is script mods. `winmm.dll`, built from this folder, adds them.
 
-**State: a first version. It passes the test below, in a stand-in program without the game. It has not run in the
-game yet.**
+**State: being tested. The first version ran in the game on a Windows PC for 22 minutes without a crash. This one fixes
+what that test found and has only passed the test below, in a stand-in program without the game.**
 
 ## Install
 
@@ -26,7 +26,7 @@ To remove it, delete `winmm.dll` and `mods\SRTweakMenu`. The functions added to
   save, Clothing mods, the vehicle and damage numbers in `mod.ini`
 - Weapon switch (the port has its own number keys) and the plain text look, which are DLLs made for Saints Reborn
 - Bloom, and the part of the filters that goes beyond colour
-- SR Creator
+- SR Creator, and the menu's Creator tab
 
 ## How it works
 

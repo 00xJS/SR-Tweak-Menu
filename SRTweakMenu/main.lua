@@ -483,6 +483,7 @@ end)
 -- ------------------------------------------------------------ the update
 G.hook(G.UPDATE, function(ctx)
   FREECAM.before_update()
+  F.before_update()
   JUICED.before(ctx)
   ctx:call_original()
   tick = tick + 1
@@ -694,7 +695,7 @@ end
 --
 -- Its loader (xexrecomp/) sets wml.host. It can't change the game's packfiles, run
 -- the two DLLs or set the port's post-process look, so rows that need those are out
--- of sight there.
+-- of sight there. So is the Creator tab: SR Creator isn't made for it.
 if wml.host then
   local function out() return true end
   for _, id in ipairs({ "weapon_switch", "nitro_all", "bloom", "rewards_header", "reward_bulletproof", "reward_blastproof",
@@ -704,4 +705,5 @@ if wml.host then
   for id, it in pairs(F.items) do
     if type(id) == "string" and id:match("^move_part_") then it.hidden = out end
   end
+  for _, cat in ipairs(F.categories) do if cat.name == "Creator" then cat.hidden = out end end
 end

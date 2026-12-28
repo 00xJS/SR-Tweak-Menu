@@ -13,7 +13,10 @@ import sys
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent
 LEFT_OUT = {"menu_overlay.dll", "menu_overlay.c", "weapon_switch.dll", "patch.lua"}
-MENU_KEY = "F9"  # the port has the D-pad on F5 to F8
+SETTINGS = {
+    "menu_key": "F9",  # the port has the D-pad on F5 to F8
+    "fov_multiplier": "1.0",  # the port's own view until someone asks for a wider one
+}
 
 
 def main():
@@ -28,8 +31,9 @@ def main():
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target)
     ini = (mod / "mod.ini").read_bytes()
-    ini, n = re.subn(rb"(?m)^menu_key = \S+", b"menu_key = " + MENU_KEY.encode(), ini)
-    assert n == 1, "menu_key is not in mod.ini once"
+    for name, value in SETTINGS.items():
+        ini, n = re.subn(rb"(?m)^%s = \S+" % name.encode(), f"{name} = {value}".encode(), ini)
+        assert n == 1, f"{name} is not in mod.ini once"
     (mod / "mod.ini").write_bytes(ini)
     shutil.copyfile(HERE / "hooks.txt", mod / "hooks.txt")
     # The port reads a mod's "files" folder as game files, or all of the mod if there is none.
