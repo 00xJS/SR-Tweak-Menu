@@ -32,11 +32,11 @@ local STREET = 0x100          -- shines on the street and on metal, not on peopl
 local OURS = 0xC0A7           -- our lights' names (the game's are C0000000 and up, the film kit's C0A5 and C0A6)
 M.REACH, M.NEAR = 3.8, .6     -- metres until it is dark, metres at full strength
 M.CARS, M.FAR = 6, 60         -- Every car near you: how many, how far from the camera
-M.POWER = { 1.2, 2, 3, 4.5, 6.5 }
+M.POWER = { 1.5, 2.5, 4, 5, 6 }     -- seen in the game: 4 looks best, above 6 purple turns pink; white and yellow take a quarter less
 M.COLOURS = {
   { "Purple", .5, .07, 1 }, { "Blue", .06, .2, 1 }, { "Cyan", .05, .8, 1 }, { "Green", .1, 1, .15 },
-  { "Yellow", 1, .72, .05 }, { "Orange", 1, .35, .03 }, { "Red", 1, .05, .04 }, { "Pink", 1, .12, .55 },
-  { "White", 1, 1, 1 }, { "Rainbow" },
+  { "Yellow", .75, .54, .04 }, { "Orange", 1, .35, .03 }, { "Red", 1, .05, .04 }, { "Pink", 1, .12, .55 },
+  { "White", .75, .75, .75 }, { "Rainbow" },
 }
 M.RAINBOW = 8                 -- seconds once round: slow, nothing flashes
 

@@ -2417,12 +2417,12 @@ do
   local L = picture()
   assert(#L == 2 and L[1].flags == 0x100 and L[1].name == 0xC0A7, "two lights, on the road and not on people")
   near((L[1].z + L[2].z) / 2, 200, "middle"); assert(L[1].z - L[2].z > 2 and L[1].y < 10 and L[1].far < 5, "along the car, below its middle")
-  near(L[1].b, 3, "purple at brightness 3"); near(L[1].r, 1.5, "purple at brightness 3")
+  near(L[1].b, 4, "purple at brightness 3"); near(L[1].r, 2, "purple at brightness 3")
   assert(#picture() == 2, "no more with every picture")
   row(V, 56, 0, .5, .866); row(V, 44, 0, .866, -.5); L = picture()
   assert(L[1].y - L[2].y > 1, "nose up: the front light higher"); row(V, 56, 0, 0, 1); row(V, 44, 0, 1, 0)
-  F.items.underglow_color.v = 7; F.items.underglow_bright.v = 5; update(1); near(picture()[1].r, 6.5, "red at brightness 5")
-  F.items.underglow_color.v = 10; update(1); L = picture()[1]; assert(math.max(L.r, L.g, L.b) > 6 and math.min(L.r, L.g, L.b) < .5, "a full colour of the rainbow")
+  F.items.underglow_color.v = 7; F.items.underglow_bright.v = 5; update(1); near(picture()[1].r, 6, "red at brightness 5")
+  F.items.underglow_color.v = 10; update(1); L = picture()[1]; assert(math.max(L.r, L.g, L.b) > 5.5 and math.min(L.r, L.g, L.b) < .5, "a full colour of the rainbow")
   put_in_vehicle(false); update(1); assert(#picture() == 2, "it stays on the car you got out of")
   -- every car near you: eight on the road, one of them far off
   local head
