@@ -4,15 +4,16 @@
 It runs the same disc version as Saints Reborn, so nearly every address the menu uses is the same there. What it
 doesn't have is script mods. `winmm.dll`, built from this folder, adds them.
 
-**State: being tested. The first version ran in the game on a Windows PC for 22 minutes without a crash. This one fixes
-what that test found and has only passed the test below, in a stand-in program without the game.**
+**State: works, still being tested. It has run in the game on a Windows PC in three rounds without a crash. Long drives,
+a new game and the controller haven't been tried yet.**
 
 ## Install
 
 You need the USA disc's files and no Title Update (the menu switches itself off with one).
 
 1. Copy `winmm.dll` and `mods` into the folder with `SaintsRow.exe`. Keep the `compiler` folder there.
-2. Start the game. The first start compiles the game's code again, once, which takes some minutes.
+2. Start the game. The first start compiles the game's code again, once. That takes several minutes (up to 7 on the PC
+   it was tested on) and uses the whole processor. Let it finish.
 3. Open the menu with **F9**, or hold RB (R1) and press D-pad Down. (F5 is one of the port's own keys.)
 
 `mods\wml.log` says what happened. A line with `OFF:` names the reason if the menu isn't there.
