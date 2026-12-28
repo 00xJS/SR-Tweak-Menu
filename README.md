@@ -94,7 +94,8 @@ pages; every row has a help line in the menu.
 - **Look:** **Customize vehicle**, Paint vehicle, Secondary color, Licence
   plate number (Random, Custom or a preset), **Custom plate text** (your own
   plate, up to 7 characters, centred), Licence plate style (Stilwater or Bill
-  Ender Autos), Brake lights when stopped
+  Ender Autos), Brake lights when stopped, Underglow (its color, brightness,
+  and your car or every car near you)
 - **Driving camera:** Free camera in cars, Camera resets after (moving and
   stopped), Camera swing-back speed, Camera follows the nose, Free drive-by
   camera, No camera swing getting in, Field of view at top speed

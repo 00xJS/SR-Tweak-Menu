@@ -2386,4 +2386,67 @@ do
   print("free camera vs SR Creator build camera: refused OK")
 end
 
+-- Underglow: two lights in the car's floor along its length, right after the game's own and gone with
+-- the next picture; they turn with the car, stay on it when you get out, one each for the cars near you.
+do
+  local U, A = require("underglow"), require("underglow").ADDR
+  local INFO, NAME = 0x4A200000, "car_2dr_sports04"
+  local function row(v, at, x, y, z) write_f32(v + at, x); write_f32(v + at + 4, y); write_f32(v + at + 8, z) end
+  local function car(v, handle, x, z)
+    write_u32(v + 68, handle); write_u32(v + 72, 5); write_u32(OBJECTS + 12 + (handle & 0xFFFF) * 16, v); write_u32(v + 50324, INFO)
+    row(v, 20, x, 10, z); row(v, 44, 0, 1, 0); row(v, 56, 0, 0, 1)
+  end
+  write_u32(INFO + 96, INFO + 0x200)
+  for i = 1, #NAME + 1 do write_u8(INFO + 0x200 + i - 1, NAME:byte(i) or 0) end
+  -- one picture: the game's own two lights, then ours
+  local function picture()
+    local c = make_ctx(); c.call_original = function() write_u32(A.COUNT, 2) end
+    hooks[A.LAST_OF_THEM](c)
+    local L = {}
+    for i = 2, read_u32(A.COUNT) - 1 do
+      local a = A.LIST + i * 72
+      L[#L + 1] = { name = read_u32(a + 4) >> 16, flags = read_u32(a + 8), x = read_f32(a + 16), y = read_f32(a + 20), z = read_f32(a + 24),
+        r = read_f32(a + 40), g = read_f32(a + 44), b = read_f32(a + 48), far = read_f32(a + 56) }
+    end
+    return L
+  end
+  local function near(a, b, what) assert(math.abs(a - b) < .02, what .. ": " .. a .. " instead of " .. b) end
+  put_in_vehicle(true); local handle = read_u32(P + 2496); car(V, handle, 100, 200)
+  update(2); assert(#picture() == 0, "no glow while it's off")
+  F.items.underglow.v = true; F.items.underglow_color.v = 1; update(1)
+  local L = picture()
+  assert(#L == 2 and L[1].flags == 0x100 and L[1].name == 0xC0A7, "two lights, on the road and not on people")
+  near((L[1].z + L[2].z) / 2, 200, "middle"); assert(L[1].z - L[2].z > 2 and L[1].y < 10 and L[1].far < 5, "along the car, below its middle")
+  near(L[1].b, 3, "purple at brightness 3"); near(L[1].r, 1.5, "purple at brightness 3")
+  assert(#picture() == 2, "no more with every picture")
+  row(V, 56, 0, .5, .866); row(V, 44, 0, .866, -.5); L = picture()
+  assert(L[1].y - L[2].y > 1, "nose up: the front light higher"); row(V, 56, 0, 0, 1); row(V, 44, 0, 1, 0)
+  F.items.underglow_color.v = 7; F.items.underglow_bright.v = 5; update(1); near(picture()[1].r, 6.5, "red at brightness 5")
+  F.items.underglow_color.v = 10; update(1); L = picture()[1]; assert(math.max(L.r, L.g, L.b) > 6 and math.min(L.r, L.g, L.b) < .5, "a full colour of the rainbow")
+  put_in_vehicle(false); update(1); assert(#picture() == 2, "it stays on the car you got out of")
+  -- every car near you: eight on the road, one of them far off
+  local head
+  for i = 1, 8 do
+    local v = 0x48000000 + i * 0x100000; car(v, 0x00070100 + i, 100 + i * 5 + (i == 1 and 500 or 0), 200); head = head or v
+    write_u32(v + 50308, i < 8 and v + 0x100000 or head)
+  end
+  local had, cam = read_u32(A.VEHICLES), { read_f32(G.CAMERA + 44), read_f32(G.CAMERA + 48), read_f32(G.CAMERA + 52) }
+  write_u32(A.VEHICLES, head); row(G.CAMERA, 44, 100, 12, 200)
+  F.items.underglow_cars.v = 2; update(1); L = picture()
+  assert(#L == 6, "six cars, one light each: " .. #L); near(L[1].x, 110, "the nearest first"); near(L[6].x, 135, "the sixth")
+  write_u32(OBJECTS + 12 + 0x102 * 16, 0); assert(#picture() == 5, "a car the game took away has none")
+  write_u32(A.COUNT, 0)
+  -- the 16 the game picked: ours lose their planes, the others keep theirs
+  local c = make_ctx(); c.call_original = function()
+    write_u32(A.SHOWN_COUNT, 2)
+    for i, h in ipairs({ 0xC0000001, 0xC0A70002 }) do write_u32(A.SHOWN + (i - 1) * 420 + 4, h); write_u32(A.SHOWN + (i - 1) * 420 + 0x54, 7) end
+  end
+  hooks[A.CHOOSE](c)
+  assert(read_u32(A.SHOWN + 0x54) == 7 and read_u32(A.SHOWN + 420 + 0x54) == 0, "only ours without planes")
+  F.items.underglow.v = false; update(2); assert(#picture() == 0, "off again")
+  F.items.underglow_cars.v, F.items.underglow_color.v, F.items.underglow_bright.v = 1, 1, 3
+  write_u32(A.VEHICLES, had); row(G.CAMERA, 44, cam[1], cam[2], cam[3]); write_u32(A.SHOWN_COUNT, 0)
+  print("underglow: colours, slopes, getting out, cars near you, off OK")
+end
+
 print("OK")

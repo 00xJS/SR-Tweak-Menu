@@ -1,5 +1,13 @@
 # SR Tweak Menu - changes
 
+## Unreleased
+
+- Vehicles > Look > Underglow: a colored glow on the road under your car, best
+  at night. Nine colors or Rainbow, five steps of brightness, and your car
+  only or the six cars nearest to you. Off by default. The game itself has no
+  underglow, not even a hidden one; this uses its own moving lights, so no
+  game files or saves are changed.
+
 ## 2.11.0
 
 - World > Christmas snow: snow falls on a white Stilwater. Roads, sidewalks,
