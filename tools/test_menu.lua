@@ -2398,16 +2398,41 @@ do
   end
   write_u32(INFO + 96, INFO + 0x200)
   for i = 1, #NAME + 1 do write_u8(INFO + 0x200 + i - 1, NAME:byte(i) or 0) end
-  -- one picture: the game's own two lights, then ours
-  local function picture()
-    local c = make_ctx(); c.call_original = function() write_u32(A.COUNT, 2) end
-    hooks[A.LAST_OF_THEM](c)
-    local L = {}
-    for i = 2, read_u32(A.COUNT) - 1 do
-      local a = A.LIST + i * 72
-      L[#L + 1] = { name = read_u32(a + 4) >> 16, flags = read_u32(a + 8), x = read_f32(a + 16), y = read_f32(a + 20), z = read_f32(a + 24),
-        r = read_f32(a + 40), g = read_f32(a + 44), b = read_f32(a + 48), far = read_f32(a + 56) }
+  -- One picture as the game makes it: its own moving lights, then the choice: the moon, the moving ones
+  -- (nearest first), street lamps in what is left; only four that throw shadows.
+  local moving, street, r3_seen = {}, 0, nil
+  local function light(a, handle, flags, x) for i = 0, 68, 4 do write_u32(a + i, 0) end; write_u32(a + 4, handle); write_u32(a + 8, flags); row(a, 16, x, 10, 200) end
+  local function game_chooses(c)
+    assert(c:r(3) == 0x1111 and c:r(4) == 0x2222, "called with the same things"); c:set_r(3, 0); c:set_r(4, 0)
+    local n, L, shadows = 1, {}, 0
+    light(A.CHOSEN, 0xC0000001, 0xF01, 0)
+    for i = 0, read_u32(A.COUNT) - 1 do L[#L + 1] = A.LIST + i * 72 end
+    table.sort(L, function(a, b) return math.abs(read_f32(a + 16) - 100) < math.abs(read_f32(b + 16) - 100) end)
+    for _, a in ipairs(L) do if n < 16 then for i = 0, 64, 4 do write_u32(A.CHOSEN + n * 420 + i, read_u32(a + i)) end; n = n + 1 end end
+    for i = 1, street do if n < 16 then light(A.CHOSEN + n * 420, 0xD0000000 + i, 0xF01, 300 + i); n = n + 1 end end
+    write_u32(A.CHOSEN_COUNT, n)
+    for i = 0, n - 1 do
+      local a = A.CHOSEN + i * 420; write_u32(a + 0x54, 7)
+      if shadows >= 4 and read_u32(a + 8) & 1 == 1 then write_u32(a + 8, read_u32(a + 8) & ~0xC00) else shadows = shadows + 1 end
     end
+  end
+  local others
+  local function picture()
+    local c = make_ctx(); c.call_original = function() write_u32(A.COUNT, #moving); for i, x in ipairs(moving) do light(A.LIST + (i - 1) * 72, 0xC0000100 + i, 0x300, x) end end
+    hooks[A.LAST_OF_THEM](c)
+    c = make_ctx(); c:set_r(3, 0x1111); c:set_r(4, 0x2222); c.call_original = game_chooses
+    hooks[A.CHOOSE](c)
+    assert(read_u32(A.COUNT) == #moving, "the game's list as it was")
+    for i, x in ipairs(moving) do assert(read_u32(A.LIST + (i - 1) * 72 + 4) == 0xC0000100 + i and math.abs(read_f32(A.LIST + (i - 1) * 72 + 16) - x) < .01, "the game's list as it was") end
+    local L = {}; others = {}
+    for i = 0, read_u32(A.CHOSEN_COUNT) - 1 do
+      local a = A.CHOSEN + i * 420
+      if read_u32(a + 4) >> 16 ~= 0xC0A7 then others[#others + 1] = string.format("%X %X", read_u32(a + 4), read_u32(a + 8)); assert(read_u32(a + 0x54) == 7, "the others keep their planes") else
+      assert(read_u32(a + 0x54) == 0, "ours have no planes")
+      L[#L + 1] = { name = read_u32(a + 4) >> 16, flags = read_u32(a + 8), x = read_f32(a + 16), y = read_f32(a + 20), z = read_f32(a + 24),
+        r = read_f32(a + 40), g = read_f32(a + 44), b = read_f32(a + 48), far = read_f32(a + 56) } end
+    end
+    others = table.concat(others, ", ")
     return L
   end
   local function near(a, b, what) assert(math.abs(a - b) < .02, what .. ": " .. a .. " instead of " .. b) end
@@ -2423,6 +2448,19 @@ do
   assert(L[1].y - L[2].y > 1, "nose up: the front light higher"); row(V, 56, 0, 0, 1); row(V, 44, 0, 1, 0)
   F.items.underglow_color.v = 7; F.items.underglow_bright.v = 5; update(1); near(picture()[1].r, 6, "red at brightness 5")
   F.items.underglow_color.v = 10; update(1); L = picture()[1]; assert(math.max(L.r, L.g, L.b) > 5.5 and math.min(L.r, L.g, L.b) < .5, "a full colour of the rainbow")
+  -- a full street: the game's own choice stays as it is without the glow, shadows included
+  local function same(m, k, want, what)
+    moving, street = m, k; F.items.underglow.v = false; update(2); picture(); local before = others
+    F.items.underglow.v = true; update(1); local L = picture(); assert(#L == want, what .. ": " .. #L .. " lights"); return before == others, before, others
+  end
+  row(G.CAMERA, 44, 100, 12, 200)
+  assert(same({ 101, 102, 103 }, 4, 2, "room for both"), "nothing else changes")
+  assert(same({ 101, 102, 103 }, 11, 1, "one place left"), "street lamps stay"); near(picture()[1].z, 200, "one light, in the middle")
+  assert(same({ 101, 102, 103 }, 12, 0, "no place"), "street lamps stay")
+  local eq, before, after = same({ 101, 180, 103, 190 }, 20, 2, "far headlights give way"); assert(not eq)
+  local function lamps(t) local _, n = t:gsub("D00000", ""); return n end
+  assert(lamps(before) == 11 and lamps(after) == 11 and not after:find("C0000104") and not after:find("C0000102") and after:find("C0000103"), "all street lamps still there: " .. after)
+  moving, street = {}, 0
   put_in_vehicle(false); update(1); assert(#picture() == 2, "it stays on the car you got out of")
   -- every car near you: eight on the road, one of them far off
   local head
@@ -2435,18 +2473,12 @@ do
   F.items.underglow_cars.v = 2; update(1); L = picture()
   assert(#L == 6, "six cars, one light each: " .. #L); near(L[1].x, 110, "the nearest first"); near(L[6].x, 135, "the sixth")
   write_u32(OBJECTS + 12 + 0x102 * 16, 0); assert(#picture() == 5, "a car the game took away has none")
-  write_u32(A.COUNT, 0)
-  -- the 16 the game picked: ours lose their planes, the others keep theirs
-  local c = make_ctx(); c.call_original = function()
-    write_u32(A.SHOWN_COUNT, 2)
-    for i, h in ipairs({ 0xC0000001, 0xC0A70002 }) do write_u32(A.SHOWN + (i - 1) * 420 + 4, h); write_u32(A.SHOWN + (i - 1) * 420 + 0x54, 7) end
-  end
-  hooks[A.CHOOSE](c)
-  assert(read_u32(A.SHOWN + 0x54) == 7 and read_u32(A.SHOWN + 420 + 0x54) == 0, "only ours without planes")
+  write_u32(OBJECTS + 12 + 0x102 * 16, 0x48200000); street = 12; assert(#picture() == 3, "only the empty places, the nearest cars")
+  street = 0; assert(#picture() == 3, "not back at once"); local clock = os.clock; os.clock = function() return clock() + 2 end; assert(#picture() == 6, "back after a second with room"); os.clock = clock
   F.items.underglow.v = false; update(2); assert(#picture() == 0, "off again")
   F.items.underglow_cars.v, F.items.underglow_color.v, F.items.underglow_bright.v = 1, 1, 3
-  write_u32(A.VEHICLES, had); row(G.CAMERA, 44, cam[1], cam[2], cam[3]); write_u32(A.SHOWN_COUNT, 0)
-  print("underglow: colours, slopes, getting out, cars near you, off OK")
+  write_u32(A.VEHICLES, had); row(G.CAMERA, 44, cam[1], cam[2], cam[3]); write_u32(A.CHOSEN_COUNT, 0); write_u32(A.COUNT, 0)
+  print("underglow: colours, slopes, getting out, a full street, cars near you, off OK")
 end
 
 print("OK")

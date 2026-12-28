@@ -3,16 +3,17 @@
 -- Saints Row 1 never had it: none of the chop shop's 66 kinds of parts and colours is a light under
 -- the car. This one is made of the game's own moving lights, the kind its headlights are. The game
 -- empties its list of them before every picture and fills it again (0x8244D878 is the last to add
--- any); the glow goes in right after that. So nothing has to be put back: a light that isn't added
--- again is gone, and no game file or save is touched.
+-- any). Nothing has to be put back: a light that isn't added again is gone, and no game file or save
+-- is touched.
 --
 -- The lights burn inside the car's floor and shine all round. Only the car's underside faces them
 -- and the car itself hides the road straight below, so the glow lies on the road round the car and
 -- never on its paint, seen from above as well. They turn with the car: slopes, jumps, three wheels.
 --
--- A picture holds 16 lights, sun, headlights and street lamps included, the nearest to the camera
--- first. So your car has two (one under each half) and with Every car near you each has one, six
--- cars at most.
+-- A picture holds 16 lights: the moon, then the moving ones, the nearest to the camera first, and what
+-- is left goes to the street lamps. A glow among them would put out a street lamp in a busy street. So
+-- the game first chooses without ours (M.choose), and the glow only gets places that stayed empty.
+-- Your car has two lights (one under each half); with Every car near you each has one, six cars at most.
 local G = require("game")
 local M = {}
 local read_u8, read_u32, read_f32 = wml.read_u8, wml.read_u32, wml.read_f32
@@ -23,11 +24,11 @@ M.ADDR = {
   LAST_OF_THEM = 0x8244D878,                      -- the flashes of guns, added last
   LIST = 0x83950700, COUNT = 0x8370DC28,          -- the lights added: 72 bytes each, 64 at most
   CHOOSE = 0x8212B550,                            -- picks the 16 for this picture
-  SHOWN = 0x83733348, SHOWN_COUNT = 0x8370D0D4,   -- those: 420 bytes each, +0x54 how many planes
+  CHOSEN = 0x83734D88, CHOSEN_COUNT = 0x8370D0D8, -- those: 420 bytes each, the light first, +0x54 how many planes
   VEHICLES = 0x83289904,                          -- every vehicle, a ring: next at +50308, its info at +50324
 }
 local A = M.ADDR
-local MOST, SIZE, SHOWN_SIZE = 64, 72, 420
+local MOST, SIZE, PLACES, PLACE = 64, 72, 16, 420
 local STREET = 0x100          -- shines on the street and on metal, not on people
 local OURS = 0xC0A7           -- our lights' names (the game's are C0000000 and up, the film kit's C0A5 and C0A6)
 M.REACH, M.NEAR = 3.8, .6     -- metres until it is dark, metres at full strength
@@ -144,62 +145,120 @@ function M.rgb(which, now, shift)
   return part(0), part(2), part(4)
 end
 
+M.GIVES_WAY = 25              -- metres: a headlight farther away than that may give its place to your car's glow
+
 local function add(n, x, y, z, r, g, b)
   local a = A.LIST + n * SIZE
   write_u32(a, 0); write_u32(a + 4, OURS << 16 | n); write_u32(a + 8, STREET); write_u32(a + 12, 0)
   for i, f in ipairs({ x, y, z, 0, -1, 0, r, g, b, M.NEAR, M.REACH, 0, 0, 0 }) do write_f32(a + 12 + i * 4, f) end
 end
 
--- this picture's lights
+-- this picture's lights, the most important first: { x, y, z, r, g, b }
+local lit, one = {}, nil      -- (one = your car's glow as a single light, for when there is only one place)
 function M.shine()
-  if not on or #cars == 0 then return end
-  local n = read_u32(A.COUNT)
-  if n > MOST then return end
+  lit, one = {}, nil
+  if not on then return end
   local now = os.clock()
-  local two = not everyone
-  for i, c in ipairs(cars) do
+  for _, c in ipairs(cars) do
     local v = c.v
     if G.vehicle_alive(v, c.h) then
       local x, y, z = G.vec(v + 20)
       local ux, uy, uz = G.vec(v + 44)
       local ax, ay, az = G.vec(v + 56)
       local r, g, b = M.rgb(colour, now, everyone and (c.h & 0xFFFF) * .37 or 0)
-      local up = c.size[2] + (two and .25 or .45)
-      for k = 1, two and 2 or 1 do
-        local s = two and (k == 1 and .28 or -.28) * c.size[1] or 0
-        if n < MOST then
-          add(n, x + ax * s + ux * up, y + ay * s + uy * up, z + az * s + uz * up, r * power, g * power, b * power)
-          n = n + 1
-        end
-      end
+      local function at(s, up) return { x + ax * s + ux * up, y + ay * s + uy * up, z + az * s + uz * up, r * power, g * power, b * power } end
+      local mid, half = at(0, c.size[2] + .45), .28 * c.size[1]
+      if everyone then lit[#lit + 1] = mid
+      else lit, one = { at(half, c.size[2] + .25), at(-half, c.size[2] + .25) }, mid end
     end
   end
-  write_u32(A.COUNT, n)
 end
 
--- For each piece of road the game asks whether it is within a light's reach and inside the planes
--- round "what of the picture this light can light". The second answer is a saving, and wrong when the
--- camera is tilted (a piece of road goes dark). Ours have no planes: the reach decides.
-function M.no_planes()
-  if not on then return end
-  for i = 0, min(16, read_u32(A.SHOWN_COUNT)) - 1 do
-    local a = A.SHOWN + i * SHOWN_SIZE
-    if read_u32(a + 4) >> 16 == OURS then write_u32(a + 0x54, 0) end
+local function rows(a) local t = {}; for i = 0, SIZE - 4, 4 do t[#t + 1] = read_u32(a + i) end; return t end
+local function put_rows(a, t) for i, w in ipairs(t) do write_u32(a + (i - 1) * 4, w) end end
+-- a light's name and place, to know it again
+local function mark(a) return table.concat({ read_u32(a + 4), read_u32(a + 16), read_u32(a + 24) }, " ") end
+
+-- the farthest headlight or other moving light among the chosen (never the moon or a street lamp:
+-- those aren't in the game's list): its number in the list
+local function far_one(n, count)
+  local cx, cy, cz = G.vec(G.CAMERA + 44)
+  local best, which = M.GIVES_WAY ^ 2, nil
+  local chosen = {}
+  for i = 0, n - 1 do chosen[mark(A.CHOSEN + i * PLACE)] = true end
+  for j = 0, count - 1 do
+    local a = A.LIST + j * SIZE
+    local x, y, z = G.vec(a + 16)
+    local d = (x - cx) ^ 2 + (y - cy) ^ 2 + (z - cz) ^ 2
+    if d > best and chosen[mark(a)] then best, which = d, j end
   end
+  return which
+end
+
+-- how many cars may glow: fewer at once when places run out, more only after a second with room, so
+-- that they don't go on and off
+local allowed, tight = 99, 0
+local function calm(k)
+  local now = os.clock()
+  if k <= allowed then
+    if k < #lit then allowed, tight = k, now end
+  elseif now - tight > 1 or now < tight then allowed = k end
+  return min(k, allowed)
+end
+
+-- The game has chosen its lights without ours, r3 and r4 are what it was called with. It chooses once
+-- more with as many of ours as there are empty places, so all the others come out as before.
+function M.choose(ctx, r3, r4)
+  if not on or #lit == 0 then return end
+  local n, count = read_u32(A.CHOSEN_COUNT), read_u32(A.COUNT)
+  if n == 0 or n > PLACES or count > MOST then return end
+  local flags = {}
+  for i = 0, n - 1 do local a = A.CHOSEN + i * PLACE; flags[mark(a)] = read_u32(a + 8) end
+  local L, taken, left = lit, {}, count
+  local room = min(PLACES - n, MOST - count)
+  while not everyone and room < #L do
+    local j = far_one(n, left)
+    if not j then break end
+    left = left - 1
+    taken[#taken + 1] = { j, rows(A.LIST + j * SIZE) }
+    put_rows(A.LIST + j * SIZE, rows(A.LIST + left * SIZE))
+    room = room + 1
+  end
+  if everyone then room = calm(min(room, #L)) elseif room == 1 then L = { one } end
+  local k = min(room, #L)
+  if k > 0 then
+    local keep = {}
+    for i = 1, k do keep[i] = rows(A.LIST + (left + i - 1) * SIZE); add(left + i - 1, table.unpack(L[i])) end
+    write_u32(A.COUNT, left + k)
+    ctx:set_r(3, r3); ctx:set_r(4, r4)
+    ctx:call_original()
+    for i = 1, k do put_rows(A.LIST + (left + i - 1) * SIZE, keep[i]) end
+    -- Only four lights may throw shadows, and the game counts ours too although they throw none.
+    -- For each piece of road it also asks whether it lies inside the planes round "what of the picture
+    -- this light can light". That only saves work; ours have none, so their reach alone decides.
+    for i = 0, min(PLACES, read_u32(A.CHOSEN_COUNT)) - 1 do
+      local a = A.CHOSEN + i * PLACE
+      if read_u32(a + 4) >> 16 == OURS then write_u32(a + 0x54, 0)
+      elseif flags[mark(a)] then write_u32(a + 8, flags[mark(a)]) end
+    end
+  end
+  for i = #taken, 1, -1 do put_rows(A.LIST + taken[i][1] * SIZE, taken[i][2]) end
+  write_u32(A.COUNT, count)
 end
 
 -- a fault switches the glow off, never the game's own lights
 local function guarded(fn)
   return function(ctx)
+    local r3, r4 = ctx:r(3), ctx:r(4)
     ctx:call_original()
     if M.failed then return end
-    local ok, err = pcall(fn)
+    local ok, err = pcall(fn, ctx, r3, r4)
     if not ok then M.failed = true; wml.log("underglow: off for this session: " .. tostring(err)) end
   end
 end
 function M.install()
   M.ready = G.hook(A.LAST_OF_THEM, guarded(M.shine))
-  G.hook(A.CHOOSE, guarded(M.no_planes))
+  G.hook(A.CHOOSE, guarded(M.choose))
 end
 
 -- ------------------------------------------------------------------ menu rows (Vehicles > Look)
@@ -227,7 +286,7 @@ function M.setup(F)
       help = "1 is a hint, 5 is a show car." },
     { id = "underglow_cars", label = "Underglow on", kind = "choice", needs = "none", options = { "Your car", "Every car near you" },
       v = S("underglow_every_car", false) and 2 or 1, hidden = hidden,
-      help = "Every car near you: the six closest to the camera." },
+      help = "Every car near you: the six closest to the camera, fewer where many street lamps and headlights are lit." },
   })
 end
 
