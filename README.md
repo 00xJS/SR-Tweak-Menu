@@ -27,6 +27,8 @@ update for you (pass `--mods <your mods folder>` if it isn't
 `C:/Games/SaintsReborn/dist/mods`). It installs what is committed, keeps your
 `mod.ini` values and saved files, and backs up the old copy next to `mods`.
 
+For the 2.6.201 audio filenames and in-game checks, see [Optional local audio](docs/optional-audio-2.6.201.md).
+
 ## Controls
 
 | | Keyboard | Xbox | PlayStation |
