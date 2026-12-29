@@ -1,9 +1,15 @@
-# Optional local audio in 2.6.201
+# Audio in 2.6.201
 
-The phone, Bullet Time, Slim Jim and vehicle sound code is part of the mod.
-The WAV files from other games and sound packs are separate from this repository.
-If your installation already has a local `gta_sfx` folder, back it up before
-replacing the mod. Restore it beside `SRTweakMenu/mod.ini` after updating.
+This branch includes 90 sound effects from Grand Theft Auto V and Max Payne 3.
+The project includes these game cues for noncommercial distribution based on
+permission reported by the project maintainer from Rockstar Support. The cues
+remain Rockstar's material and are outside this repository's software license.
+Do not redistribute the bundled cues for profit.
+
+The seven phone cues are optional local files. The original phone pack uses
+Saints Row menu samples and a separate third-party vibration recording. If your
+installation has authorized phone cues, back them up before updating and restore
+them to `SRTweakMenu/gta_sfx/`.
 
 Use the checker from a repository checkout to see which files your installation has:
 
