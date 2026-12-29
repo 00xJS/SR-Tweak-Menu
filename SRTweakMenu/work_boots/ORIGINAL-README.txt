@@ -1,0 +1,1 @@
+Install- get phantasyrowsdk and place these files in usermods, build the patch, place the patch files in the saints row game folder start up the game and enjoy.

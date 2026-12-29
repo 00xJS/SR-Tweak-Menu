@@ -199,7 +199,7 @@ Cheats start off; a few quality-of-life rows start on (crouch while moving, fiel
 - **Driving and Bullet Time:** cruise control, a new Bullet Time look and handling
 - **Updates:** a What's New page after an update, also under Settings > Updates
 
-Some of them need files that are not in this repository (Saints Row 2 styles, HUD pictures, the 4K map). The full list of changes
+The 4K map needs its textures, which are not in this repository. The full list of changes
 is in [CHANGELOG-itsMJQ.md](SRTweakMenu/CHANGELOG-itsMJQ.md).
 
 ## Settings
@@ -241,9 +241,9 @@ are solid: you can drive and jump them.
 ## Notes
 
 - Private play only: story co-op and private parties, not public matches.
-- The repository contains no game files. The release zip carries the converted
-  assets itsMJQ's rows load (body type, imported faces, Saints Row 2 hair,
-  Playa Choice and the work boots); they stay out of git.
+- The assets itsMJQ's rows load (body type, imported faces, Saints Row 2 styles,
+  Playa Choice by CommyGT, the work boots, HUD pictures and sounds) are in the
+  repository. The 4K map textures come separately.
 
 ## Credits
 
