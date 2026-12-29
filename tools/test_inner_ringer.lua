@@ -3,7 +3,7 @@ package.path="SRTweakMenu/?.lua;"..package.path
 local mem,bytes,floats={},{},{}
 wml={mod_folder="SRTweakMenu",read_u32=function(a) return mem[a] or 0 end,write_u32=function(a,v) mem[a]=v end,
  write_u8=function(a,v) bytes[a]=v end,write_f32=function(a,v) floats[a]=v end}
--- The sounds are not in the repository: without them, say they are there.
+-- Without the sound files, say they are there.
 local real,shipped=io.open,false
 do
  local f=real("SRTweakMenu/gta_sfx/glass_1.wav","rb")

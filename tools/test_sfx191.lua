@@ -6,7 +6,7 @@ local function no()return false end
 wml={mod_folder="SRTweakMenu",read_u32=get,read_u8=get,read_f32=function(a)return mem[a] or 1 end,write_u8=put,write_u32=put,write_f32=put,key_down=function()return down end,log=print}
 package.loaded.game={pointer_ok=no,P={HEALTH=0},TIME_DIV=100,in_cutscene=no,screen_up=no,in_front_end=no,vehicle_object=function()return 0 end}
 package.loaded.e3_hud={}
--- The sounds are not in the repository: without them, say they are there.
+-- Without the sound files, say they are there.
 do
  local real=io.open
  local f=real("SRTweakMenu/gta_sfx/glass_1.wav","rb")

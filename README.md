@@ -27,7 +27,7 @@ update for you (pass `--mods <your mods folder>` if it isn't
 `C:/Games/SaintsReborn/dist/mods`). It installs what is committed, keeps your
 `mod.ini` values and saved files, and backs up the old copy next to `mods`.
 
-For the 2.6.201 audio filenames and in-game checks, see [Optional local audio](docs/optional-audio-2.6.201.md).
+For the 2.6.201 audio filenames and in-game checks, see [Audio in 2.6.201](docs/optional-audio-2.6.201.md).
 
 ## Controls
 
@@ -199,7 +199,7 @@ Cheats start off; a few quality-of-life rows start on (crouch while moving, fiel
 - **Driving and Bullet Time:** cruise control, a new Bullet Time look and handling
 - **Updates:** a What's New page after an update, also under Settings > Updates
 
-Some of them need files that are not in this repository (game sounds, Saints Row 2 styles, HUD pictures, the 4K map). The full list of changes
+Some of them need files that are not in this repository (Saints Row 2 styles, HUD pictures, the 4K map). The full list of changes
 is in [CHANGELOG-itsMJQ.md](SRTweakMenu/CHANGELOG-itsMJQ.md).
 
 ## Settings

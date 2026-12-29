@@ -6,10 +6,14 @@ permission reported by the project maintainer from Rockstar Support. The cues
 remain Rockstar's material and are outside this repository's software license.
 Do not redistribute the bundled cues for profit.
 
-The seven phone cues are optional local files. The original phone pack uses
-Saints Row menu samples and a separate third-party vibration recording. If your
-installation has authorized phone cues, back them up before updating and restore
-them to `SRTweakMenu/gta_sfx/`.
+The seven phone cues are included too:
+
+- `phone_scroll`, `phone_back`, `phone_select` and `phone_send` are Saints Row's
+  own menu sounds, reworked by itsMJQ to sound like a 2006 phone speaker.
+- `phone_message`, `phone_waiting` and `phone_notice` are cut from "Mobile Phone
+  Vibration Sound Effect" by Car Features (youtube.com/watch?v=h3axmXESErA).
+  itsMJQ reports it is royalty free. The video page itself states no licence;
+  its description offers the sound "for your edit works".
 
 Use the checker from a repository checkout to see which files your installation has:
 
