@@ -9,6 +9,8 @@ local C,M=require("hud_settings"),require("hud_motion")
 local H = { enabled = function() return false end, input = function() return {} end, failed = false }
 local W = require("tribal_wheel")
 local N=require("native_hud")
+local B=require("map_hybrid")
+local E=require('e3_hud')
 W.enabled = function() return H.enabled() and not H.failed end
 M.enabled = function() return H.enabled() and not H.failed and not G.screen_up() and not G.in_cutscene() and not G.in_front_end() end
 local r16, r32, rf = wml.read_u16, wml.read_u32, wml.read_f32
@@ -213,7 +215,7 @@ function H.weapon_data(player)
   end end
   local name=table.concat(chars)
   return {capacity=r16(info+104),maximum=r16(info+106),
-    single=r32(info+100)==2 or name=="rpg_launcher" or name=="rpg_laser"}
+    name=name,class=r32(info+100),single=r32(info+100)==2 or name=="rpg_launcher" or name=="rpg_laser"}
 end
 function H.ammo_warning(s)
   local clip,reserve=H.ammo(s.ammo_text)
@@ -242,9 +244,15 @@ end
 for n=0,9 do H.ASSETS[#H.ASSETS+1]="srt_reserve_"..n;H.ASSETS[#H.ASSETS+1]="srt_ammo_"..n end
 for n=0,3 do H.ASSETS[#H.ASSETS+1]="srt_respect_"..n end
 function H.ready(ctx)
+  if E.active() then return E.ready(ctx) end
   if not UI.ready() then return false end
   for _, name in ipairs(H.ASSETS) do
     if not UI.bitmap_ready(UI.bitmap(ctx, name)) then return false end
+  end
+  if B.active() then
+    for _,im in ipairs(require('map_assets')) do
+      if not UI.bitmap_ready(UI.bitmap(ctx,im[2])) then return false end
+    end
   end
   return true
 end
@@ -514,7 +522,16 @@ function H.note_impact(victim,attacker,damage)
     M.car_hit(victim,attacker,damage,os.clock());M.combat_hit(victim,attacker,damage,os.clock())
   end
 end
+local function results()
+  local m=package.loaded.gta6_mission
+  return B.gta6() and m and m.results()
+end
 function H.sample(state)
+  -- An outing of Inner Circle has the missions' panel in the missions' place, so the bars make room too.
+  if B.gta6() then
+    local ui=package.loaded.gameui
+    state.mission=wml.read_u32(0x82B3106C)~=0 or ui~=nil and ui.outing==true
+  end
   local p=state.player
   state.handle=r32(p+68)
   state.health = H.ratio(rf(p + G.P.HEALTH), 0, r32(p + G.P.HEALTH_MAX))
@@ -522,13 +539,19 @@ function H.sample(state)
   -- Empty native text calls must never override the actual banked levels.
   local full=r32(p+G.P.RESPECT_BAR)
   state.respect_text=tostring(full>0 and math.max(0,math.floor(r32(p+G.P.RESPECT)/full)) or 0)
+  state.respect_fill=full>0 and (r32(p+G.P.RESPECT)%full)/full or 0
   state.exhausted=(wml.read_u8(p+3592)&2)~=0
   state.weapon_data=H.weapon_data(p)
+  state.freecam=require("freecam").on
   local pad=H.input() or {}
   state.armed=G.pointer_ok(r32(p+G.P.EQUIPPED))
   state.x,state.z=rf(p+G.P.POS),rf(p+G.P.POS+8)
   state.on_foot=not G.vehicle_object(p)
   state.attacking=(pad.rt or 0)>40
+  -- WML uses virtual-key 1 for the left mouse button (as in freecam).
+  local mouse_ok,mouse_down=pcall(wml.key_down,1)
+  if mouse_ok and mouse_down and not require('menu').is_open() and not require('freecam').on then state.attacking=true end
+  if state.freecam then state.attacking=false end
   state.sprinting=state.sprint<.999
   local now=os.clock()
   state.camera_x,state.camera_y=H.camera_pose(p,now,rf(G.CAMERA+104),rf(G.CAMERA+108),rf(G.CAMERA+112))
@@ -538,12 +561,20 @@ function H.sample(state)
   state.impact_y=clamp(state.impact_y+ry,-22,32)
   state.impact_active=M.active() or active
   H.update(state,now)
+  if B.active() then B.sample(state,now);state.visibility=1 end
+  if E.active() then state.visibility=1 end
   return state
 end
 local function flush(ctx)
   if not current or current.drawn then return end
   local dead=rf(current.player+G.P.HEALTH)<=0
-  if not current.health_seen and not (dead and C.values.death) then return end
+  if B.gta6() and B.active() and not current.map_seen then
+    current.map_seen=false
+  end
+  if results() then return end
+  if not current.health_seen and not (B.active() and current.map_seen) and not (dead and C.values.death) then return end
+  current.busy=B.gta6() and (W.open_player~=nil or (W.clock and os.clock()-W.clock<.18))
+  current.menu=UI.frame~=nil
   current.drawn = true
   local p = current.player
   if p ~= G.player() then return end
@@ -551,6 +582,7 @@ local function flush(ctx)
   H.sample(current)
   local now=os.clock()
   current.alpha=current.alpha*current.visibility
+  if (B.active() or E.active()) and not dead then current.alpha=1 end
   if current.alpha <= 0 and not dead then return end
   -- 8263E7D8 stores RGBA/255 at +52..64 of the current draw context.
   -- Restore that colour so the following native HUD pieces inherit it.
@@ -561,11 +593,31 @@ local function flush(ctx)
     for i = 1, 4 do c[i] = math.floor(clamp(rf(dc + 48 + i * 4), 0, 1) * 255 + .5) end
   end
   local ok, why = pcall(function()
-    local build=function(s) return H.build(ctx,s) end
+    local build=function(s)
+      if E.active() then return E.build(ctx,s,H) end
+      return B.active() and B.build(ctx,s,H) or H.build(ctx,s)
+    end
     local ops
     if C.values.death then ops=D.update(death,current,now,build)
     else death={};ops=build(current) end
-    UI.draw(ctx,ops)
+    if B.active() and B.gta6() and not UI.room(#ops,current.menu and 46000 or 54000,current.menu and 1750 or 2000) then
+      -- Drop redundant per-contact passes first, retaining the artwork and mission headroom.
+      local core={}
+      for _,op in ipairs(ops) do
+        if op.tag~='compass_dot_edge' and op.tag~='compass_pulse' then core[#core+1]=op end
+      end
+      ops=core
+      if not UI.room(#ops,58000,2150) then
+        local essential={}
+        for _,op in ipairs(ops) do
+          local t=op.tag or ''
+          if not t:match('^compass_') or t=='compass_goal' or t=='compass_pointer' or t=='compass_distance' or t=='compass_marker' or t=='compass_back' then essential[#essential+1]=op end
+        end
+        if not UI.room(#essential,60000,2200) then return end
+        ops=essential
+      end
+    end
+    if E.active() then UI.with_state(ctx,true,function() UI.draw(ctx,ops) end) else UI.draw(ctx,ops) end
   end)
   if c then G.call(ctx, G.DRAW_COLOR, c) end
   if not ok then
@@ -573,27 +625,115 @@ local function flush(ctx)
     wml.log("Tribal HUD: drawing failed; native HUD restored on the next frame: " .. tostring(why))
   end
 end
-G.hook(H.ADDR.pass, function(ctx)
+function H.select_design()
+ local design=C.preview or C.values.design
+ if H.last_design==design then return false end
+ H.last_design=design;H.failed=false;B.failed=false;E.failed=false;W.failed=false
+ B.GPS.failed=false;require('hud_layout').failed=false
+ return true
+end
+-- Somebody talks to the player (UI.hushed). HUD_ON is the game's own switch for the whole HUD, the one its
+-- cutscenes use: it is off for this one call only, so nothing can leave the HUD off. What the game still
+-- draws with it off (subtitles) stays. With "map" the radar is drawn first, by hand.
+local HUD_ON,RADAR_ON,HUD_FADE,RADAR=0x827AEDF2,0x82FFB592,0x822E3C10,0x822ECDB0
+-- What belongs to the map itself, of all that a design draws round it.
+function H.map_only(ops)
+  local keep={}
+  local compass=B.gta6() and C.values.g6_view==2 -- (the compass is all the map there is)
+  for _,op in ipairs(ops) do
+    local t=op.tag or ''
+    if t=='frame' or t=='tribal' or t:match('^g6_unit') or t:match('^g6_logo') or compass and t:match('^compass') then keep[#keep+1]=op end
+  end
+  return keep
+end
+local function lone_map(ctx)
+  local p=G.player()
+  if p==0 or rf(p+G.P.HEALTH)<=0 or G.screen_up() or G.in_front_end() or G.in_cutscene() then return end
+  local _,alpha=G.call(ctx,HUD_FADE,{})
+  if not (alpha>0) then return end
+  local force=B.gta6() and C.values.g6_view==2
+  if wml.read_u8(RADAR_ON)==0 and not (force and enabled()) then return end
+  if enabled() and (N.active() or H.ready(ctx)) then
+    current={player=p,alpha=1}
+    H.sample(current)
+    if E.active() then E.sample(current,os.clock()) end
+  end
+  -- The designs' own hooks on the radar step aside (B.direct): whether a call from here goes through
+  -- them or not, the map is moved into its place exactly once.
+  local function native() B.direct=true;G.call(ctx,RADAR,{p},alpha) end
+  local f1=ctx:f(1)
+  ctx:set_f(1,alpha)
+  local ok,err=pcall(function()
+    if current and B.active() then B.radar(ctx,native)
+    elseif current and E.active() then E.radar(ctx,native)
+    else native() end
+  end)
+  B.direct=nil
+  ctx:set_f(1,f1)
+  if not ok then error(err,0) end
+  if current and B.active() and current.map_seen and not B.failed then
+    current.alpha=1
+    local ops=H.map_only(B.build(ctx,current,H))
+    UI.with_state(ctx,true,function() UI.draw(ctx,ops) end)
+  end
+end
+local function quiet(ctx,mode)
+  current,scope=nil,nil
   UI.draw_overlay(ctx)
+  if wml.read_u8(HUD_ON)==0 then ctx:call_original();return end
+  if mode=="map" and not H.map_failed then
+    local ok,err=pcall(lone_map,ctx)
+    current,scope=nil,nil
+    if not ok then H.map_failed=true;wml.log('Map during a call: off this session: '..tostring(err)) end
+  end
+  wml.write_u8(HUD_ON,0)
+  local ok,err=pcall(function() ctx:call_original() end)
+  wml.write_u8(HUD_ON,1)
+  if not ok then error(err) end
+end
+G.hook(H.ADDR.pass, function(ctx)
+  H.select_design()
+  local hushed=UI.hushed()
+  -- (a map that cannot be drawn alone leaves the whole HUD up)
+  if hushed=="all" or hushed=="map" and not H.map_failed then return quiet(ctx,hushed) end
+  if package.loaded.gta6_mission then package.loaded.gta6_mission.promptY=nil end
+  UI.draw_overlay(ctx)
+  if not E.active() then E.pose=nil;E.heat=nil;E.failed=false end
   current, scope = nil, nil
   -- Switching off restores the native path immediately, including after a
   -- rendering failure. Missing assets also leave the native circle intact.
-  if not H.enabled() then H.failed = false;require("hud_layout").failed=false end
+  if not H.enabled() then H.failed = false;B.failed=false;E.failed=false;E.pose=nil;E.heat=nil;B.GPS.failed=false;require("hud_layout").failed=false end
   if not enabled() then H.motion,H.activity,H.camera=nil,nil,nil;M.reset() end
-  if enabled() then
+  if enabled() and not results() then
     local ok, ready = pcall(function() return N.active() and UI.ready() or (not N.active() and H.ready(ctx)) end)
+    if not ok and E.active() then E.status('preflight error: '..tostring(ready)) end
     if ok and ready and (C.values.death or rf(G.player()+G.P.HEALTH)>0) then
       current = { player = G.player(), alpha = 1 }
-      if N.active() then H.sample(current);N.frame={} end
+      if N.active() or B.active() or E.active() then H.sample(current);if E.active() then E.sample(current,os.clock()) end;N.frame={} end
     end
   end
-  ctx:call_original()
+  -- Native radar gate at 822E169C. Scope the override to the HUD pass.
+  local radarFlag=0x82FFB592
+  local force=current and B.gta6() and current.health>0 and C.values.g6_view==2
+    and not G.screen_up() and not G.in_front_end() and not G.in_cutscene() and not current.freecam
+    and wml.read_u8(radarFlag)==0
+  if force then
+    wml.write_u8(radarFlag,1)
+    local ok,err=pcall(function() ctx:call_original() end)
+    wml.write_u8(radarFlag,0)
+    if not ok then error(err) end
+  else ctx:call_original() end
   -- Native health drawing can stop as soon as death begins. Finish the
   -- latched presentation here even when no health-cluster call occurred.
-  if current and rf(current.player+G.P.HEALTH)<=0 and C.values.death then flush(ctx) end
+  if current and (B.active() or E.active() or (rf(current.player+G.P.HEALTH)<=0 and C.values.death)) then flush(ctx) end
   if current and N.active() then
     local ok,err=pcall(N.finish,ctx,current)
     if not ok then H.failed=true;wml.log("Default HUD death: "..tostring(err)) end
+  end
+  if current and B.active() and not H.failed and not results() and (not B.gta6() or (current.drawn and not current.busy)) then
+    local ok,err=pcall(function() local ops=B.build_upper(ctx,current,H)
+      if not B.gta6() or UI.room(#ops,current.menu and 44000 or 55000,current.menu and 1600 or 2050) then UI.draw(ctx,ops) end end)
+    if not ok then H.failed=true;wml.log('Map Hybrid upper HUD: '..tostring(err)) end
   end
   current, scope = nil, nil
 end)
@@ -609,6 +749,7 @@ for _, name in ipairs({ "health", "respect", "sprint", "icons", "weapon" }) do
     end
     local previous = scope
     scope = name
+    if name == "weapon" then current.weapon_alpha=clamp(ctx:f(1),0,1) end
     if name == "health" then
       current.health_seen = true
       current.alpha = clamp(ctx:f(1), 0, 1)
@@ -627,20 +768,28 @@ for _, name in ipairs({ "health", "respect", "sprint", "icons", "weapon" }) do
 end
 G.hook(H.ADDR.bitmap, function(ctx)
   if W.bitmap(ctx) then return end
+  if B.bitmap(ctx) or E.bitmap(ctx) then return end
+  if B.notoriety_scope or E.notoriety_scope then return end
+  if current and B.active() and scope=="weapon" then
+    B.capture_weapon(ctx,current);return end
   if current and scope and N.active() then N.capture(ctx,"bitmap",scope,current) end
   if current and scope and not N.active() then
-    if scope == "weapon" then current.weapon_icon = ctx:r(3) & 0xFFFF end
+    if scope == "weapon" and not E.active() then current.weapon_icon = ctx:r(3) & 0xFFFF end
     return
   end
   ctx:call_original()
 end)
 G.hook(H.ADDR.arc, function(ctx)
+  if B.scope then return end
   if W.arc(ctx) then return end
+  if B.notoriety_scope or E.notoriety_scope then return end
+  if current and B.active() and scope=="weapon" then return end
   if current and scope and N.active() then N.capture(ctx,"arc",scope,current);N.glow(ctx,scope,current) end
   if current and scope and not N.active() then return end
   ctx:call_original()
 end)
 G.hook(H.ADDR.respect_arc, function(ctx)
+  if B.notoriety_scope or E.notoriety_scope or B.scope then return end
   if current and scope and not N.active() then return end
   ctx:call_original()
 end)
@@ -653,6 +802,7 @@ G.hook(H.ADDR.respect_text, function(ctx)
   ctx:call_original()
 end)
 G.hook(H.ADDR.text, function(ctx)
+  if current and B.active() and scope=="weapon" and current.health<=0 and C.values.death then return end
   if current and N.active() and scope=="weapon" then
     current.ammo_text=native_text(ctx:r(5))
     N.ammo(ctx,current,function() ctx:call_original() end);return
@@ -671,6 +821,11 @@ G.hook(H.ADDR.after_cluster, function(ctx)
   ctx:call_original()
 end)
 require("hud_layout").enabled=function() return current~=nil and enabled() end
+B.on_error=function() H.failed=true end
+B.enabled=function() return current~=nil and enabled() end
+B.state=function() return current end
+E.enabled=function() return current~=nil and enabled() and not E.failed end
+E.state=function() return current end
 -- The hooks the HUD can't work without: with one refused (which ones depends
 -- on the build of saintsrow.exe) it would hide the game's HUD and draw
 -- nothing, so it stays off and the game's own HUD stays up.

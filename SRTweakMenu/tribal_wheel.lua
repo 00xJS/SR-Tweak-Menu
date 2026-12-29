@@ -29,7 +29,11 @@ end
 -- An input-sector guess would disagree with the native dead zone and pads
 -- configured to use the right stick; read the actual selection instead.
 function W.build(s)
+  if require('e3_hud').active() then return require('e3_hud').wheel(s) end
   local ops={}
+  local C=require('hud_settings');local map=(C.preview or C.values.design)==3 or (C.preview or C.values.design)==5
+  -- Keep the same icon atlas throughout the selection.
+  local F=map and require('map_font');local sprites=map and require('map_weapon_sprites')
   local sx,sy=clamp(s.sx or 0,-1,1),clamp(s.sy or 0,-1,1)
   local moving=require("hud_settings").values.motion
   if not moving then sx,sy=0,0 end
@@ -48,7 +52,7 @@ function W.build(s)
   local function image(h,px,py,size,a,tag,rgb)
     if not h then return end
     rgb=rgb or {128,128,128}
-    local op={bitmap=h,x=px-size/2,y=py-size/2,w=size,h=size,
+    local op={bitmap=type(h)=='number' and h or nil,image=type(h)=='string' and h or nil,x=px-size/2,y=py-size/2,w=size,h=size,
       colour={rgb[1],rgb[2],rgb[3],math.floor(a or 255)},tag=tag}
     ops[#ops+1]=op
     return op
@@ -58,7 +62,7 @@ function W.build(s)
     if f<=0 or not s.ammo_fill then return end
     local start,finish=v.arc_start or -1.56204355,v.arc_end or -3.15026641
     finish=start+(finish-start)*f
-    local slices=math.max(1,math.ceil(8*f))
+    local slices=math.max(1,math.ceil((s.compact and 3 or 8)*f))
     for j=0,slices-1 do
       local a0,a1=start+(finish-start)*j/slices,start+(finish-start)*(j+1)/slices
       local u0,v0=.5+.5*math.cos(a0),.5-.5*math.sin(a0)
@@ -82,12 +86,20 @@ function W.build(s)
   for _,d in ipairs(discs) do
     local v,px,py,k,hover=d.v,d.px,d.py,d.k,d.hover
     local alpha=clamp(v.alpha or 1,0,1)*255
-    image(s.circle,px+.5,py+2*k,66*k,alpha*.22,"wheel_shadow",{0,0,0})
-    if hover>.01 then image(s.glow,px,py,96*k,alpha*hover*.85,"wheel_highlight") end
+    if not s.compact then image(s.circle,px+.5,py+2*k,66*k,alpha*.22,"wheel_shadow",{0,0,0}) end
+    if hover>.01 then
+      if map and not s.compact then F.picture(ops,'srt_map_hover',px-48*k,py-48*k,k,{128,128,128,alpha*hover*.85*(C.values.map_wheel_glow or 100)/100},'wheel_highlight')
+      else image(s.glow,px,py,96*k,alpha*hover*.85,'wheel_highlight') end
+    end
     local circle=image(s.circle,px,py,64*k,alpha,"wheel_circle")
     if circle then circle.slot=d.index end
-    if v.icon and UI.bitmap_ready(v.icon) then
-      image(v.icon,px,py,64*k,v.disabled and alpha*.38 or alpha,"wheel_weapon").slot=d.index
+    if (map and v.weapon_name and sprites[v.weapon_name]) or (v.icon and UI.bitmap_ready(v.icon)) then
+      local name=v.weapon_name
+      if map and name and sprites[name] then
+        local first=#ops;local kk=64*k/88
+        F.picture(ops,sprites[name],px-44*kk,py-34*kk,kk,{128,128,128,v.disabled and alpha*.38 or alpha},'wheel_weapon')
+        for j=first+1,#ops do ops[j].slot=d.index end
+      else image(v.icon,px,py,64*k,v.disabled and alpha*.38 or alpha,'wheel_weapon').slot=d.index end
     end
     if v.has_ammo then
       image(s.ammo_empty,px,py,68*k,alpha,"wheel_ammo_empty")
@@ -106,6 +118,13 @@ function W.build(s)
     if v.icon then image(v.icon,px,py,48,255,"drug_icon") end
   end
   if s.dpad then image(s.dpad,930,360,30,190,"drug_dpad") end
+  if map then
+    local k=(C.values.map_wheel_scale or 100)/100;local x,y=C.values.map_wheel_x or 640,C.values.map_wheel_y or 360
+    for _,op in ipairs(ops) do
+      op.x=x+(op.x-640)*k;op.y=y+(op.y-360)*k;op.w=op.w*k;op.h=op.h*k
+      if op.points then for _,p in ipairs(op.points) do p[1]=x+(p[1]-640)*k;p[2]=y+(p[2]-360)*k end end
+    end
+  end
   return ops
 end
 
@@ -114,19 +133,20 @@ function W.bitmap(ctx)
   local h=ctx:r(3)&0xFFFF
   if slot then
     if h==r32(0x827B0214) then slot.has_ammo=true
-    elseif not slot.icon then slot.icon=h end
-  elseif h==r32(0x827B0208) or h==r32(0x827B020C) then active.stick=h
-  elseif h~=r32(0x827B01FC) and h~=r32(0x827B0200) and h~=r32(0x827B0204)
-    and h~=active.drug_circle and h~=active.drug_glow and h~=active.dpad then
-    local x,y=signed(ctx:r(6)),signed(ctx:r(7))
-    local best,dist
-    for i=0,3 do
-      local p=0x827B02E8+i*20
-      local scale=rf(p+12)
-      local d=(x-signed(r32(p))*scale)^2+(y-signed(r32(p+4))*scale)^2
-      if not dist or d<dist then best,dist=i,d end
+    elseif not slot.icon then
+      slot.icon=h
+      local C=require('hud_settings')
+      if ((C.preview or C.values.design)==3 or (C.preview or C.values.design)==5) then slot.weapon_name=require('map_upper').name(ctx,h) end
     end
-    active.drugs[best]={icon=h}
+  elseif h==(r32(0x827B0208)&0xFFFF) or h==(r32(0x827B020C)&0xFFFF) then active.stick=h
+  elseif h==(active.drug_circle&0xFFFF) then
+    -- The native loop draws each consumable's circle before its icon, in
+    -- inventory order. Capture that order, independent of animated positions.
+    active.drug_index=(active.drug_index or -1)+1
+  elseif active.drug_index and active.drug_index<4
+    and h~=(active.drug_glow&0xFFFF) and h~=(active.dpad&0xFFFF)
+    and h~=(r32(0x827B0238)&0xFFFF) then
+    active.drugs[active.drug_index]={icon=h}
   end
   return true
 end
@@ -144,8 +164,9 @@ G.hook(W.ADDR.slot,function(ctx)
   if i>7 then ctx:call_original(); return end
   local prev=slot
   slot=active.slots[i]
-  ctx:call_original()
+  local ok,err=pcall(function() ctx:call_original() end)
   slot=prev
+  if not ok then error(err) end
 end)
 -- Shared with the existing follower-arrow hook at the same native draw call.
 G.radial_bitmap_hidden=function() return active~=nil end
@@ -161,9 +182,16 @@ G.hook(W.ADDR.close,function(ctx)
   end
   W.hover,W.clock,W.pose,W.last_sound_key=nil,nil,nil,nil
 end)
+function W.map_ready(ctx)
+ local C=require('hud_settings')
+ if require('e3_hud').active() then return require('e3_hud').ready(ctx) end
+ if (C.preview or C.values.design)~=3 and (C.preview or C.values.design)~=5 then return true end
+ for _,im in ipairs(require('map_assets')) do if not UI.bitmap_ready(UI.bitmap(ctx,im[2])) then return false end end
+ return true
+end
 G.hook(W.ADDR.draw,function(ctx)
   if not W.enabled() then W.failed=false; W.hover=nil; W.pose=nil; W.open_player=nil; W.last_sound_key=nil end
-  if not W.enabled() or W.failed or not UI.ready() or G.player()==0
+  if not W.enabled() or W.failed or not UI.ready() or not W.map_ready(ctx) or G.player()==0
     or G.in_cutscene() or G.screen_up() or G.in_front_end()
     or not UI.bitmap_ready(UI.bitmap(ctx,"radial_circle"))
     or not UI.bitmap_ready(UI.bitmap(ctx,"radial_circle_glow")) then ctx:call_original(); return end
@@ -182,7 +210,7 @@ G.hook(W.ADDR.draw,function(ctx)
   local drug_selected=r32(W.ADDR.drug_selected)
   local key=weapon_mode and (selected<8 and "w"..selected or nil) or (drug_selected<4 and "d"..drug_selected or nil)
   if key then W.selection_sound(ctx,key) end
-  local s={slots={},drugs={},sx=W.pose.x,sy=W.pose.y,hover=W.hover,
+  local s={slots={},drugs={},sx=W.pose.x,sy=W.pose.y,hover=W.hover,time=now,selected=selected,
     circle=UI.bitmap(ctx,"radial_circle"),glow=UI.bitmap(ctx,"radial_circle_glow"),
     ammo_empty=r32(0x827B0214),ammo_fill=r32(0x827B0218),
     drug_mode=not weapon_mode,drug_selected=drug_selected,
@@ -195,18 +223,40 @@ G.hook(W.ADDR.draw,function(ctx)
     local target=weapon_mode and selected==i and 1 or 0
     W.hover[i]=(W.hover[i] or 0)+(target-(W.hover[i] or 0))*(1-math.exp(-dt*18))
   end
-  active=s
-  local ok,why=pcall(function() ctx:call_original() end)
+  local native_failed=false
+  local ok,why=pcall(UI.with_state,ctx,true,function()
+    active=s
+    local captured,err=pcall(function() ctx:call_original() end)
+    active,slot=nil,nil
+    if not captured then native_failed=true;error(err) end
+    -- (the game leaves its stick glyph out at times, with Precise Aim's controls among
+    -- them: the wheel still shows the left stick's)
+    if not s.stick then s.stick=r32(0x827B0208)&0xFFFF end
+    -- Native rendering can change scissor/colour while we collect its icons.
+    -- Start the custom wheel in a fresh full-screen state as well.
+    if require('map_hybrid').gta6() then
+      s.compact=r32(0x82B3106C)~=0 or r32(0x835E0B5C)>36000
+    end
+    local ops=W.build(s)
+    if require('map_hybrid').gta6() and not UI.room(#ops,65000,2420) then
+      s.compact=true
+      ops=W.build(s)
+      if not UI.room(#ops,69000,2600) then
+        local essential={}
+        for _,op in ipairs(ops) do
+          if op.tag~='wheel_shadow' and op.tag~='wheel_ammo_empty' and op.tag~='wheel_ammo_fill' then
+            essential[#essential+1]=op
+          end
+        end
+        ops=essential
+      end
+    end
+    UI.with_state(ctx,true,function() UI.draw(ctx,ops) end)
+  end)
   active,slot=nil,nil
-  if not ok then W.failed=true; wml.log("Tribal wheel: native draw failed: "..tostring(why)); return end
-  local dc=G.call(ctx,0x8263D818,{})
-  local colour
-  if G.pointer_ok(dc) then
-    colour={}
-    for i=1,4 do colour[i]=math.floor(clamp(rf(dc+48+i*4),0,1)*255+.5) end
+  if not ok then
+    W.failed=true
+    wml.log('Tribal wheel: '..(native_failed and 'native capture failed: ' or 'native layout restored next frame: ')..tostring(why))
   end
-  ok,why=pcall(function() UI.draw(ctx,W.build(s)) end)
-  if colour then G.call(ctx,G.DRAW_COLOR,colour) end
-  if not ok then W.failed=true; wml.log("Tribal wheel: native layout restored next frame: "..tostring(why)) end
 end)
 return W

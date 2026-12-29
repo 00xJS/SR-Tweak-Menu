@@ -27,7 +27,7 @@ local S = wml.setting
 -- text, silent, or itsMJQ's game look - the menu drawn with the game's own
 -- interface (gameui.lua: its fonts, menu pictures and sounds).
 local GAMEUI = require("gameui")
-local style_game = tostring(S("menu_style", "text")):lower() == "game"
+local style_game = require("menu_settings").style ~= "text"
 local retry_at = 0
 local UI = setmetatable({ sound = function(ctx, name) if style_game then GAMEUI.sound(ctx, name) end end }, { __index = GAMEUI })
 
@@ -55,6 +55,7 @@ local TAKEN = { "UP", "DOWN", "LEFT", "RIGHT", "ENTER", "BACKSPACE",
 local PAD = { UP = 0x1, DOWN = 0x2, LEFT = 0x4, RIGHT = 0x8, START = 0x10, BACK = 0x20, LS = 0x40, RS = 0x80,
   LB = 0x100, RB = 0x200, A = 0x1000, B = 0x2000, X = 0x4000, Y = 0x8000, LT = 0x10000, RT = 0x20000 }
 M.PAD = PAD
+M.TAKEN = TAKEN
 local TRIGGER_PRESSED = 85  -- of 255: a trigger a third of the way in counts as pressed
 local PAD_ALIAS = {
   R1 = "RB", L1 = "LB", R2 = "RT", L2 = "LT", R3 = "RS", L3 = "LS",
@@ -95,6 +96,7 @@ M.combo_text = combo_text
 M.parse_combo = parse_combo
 local HOLD = require("hold_button")
 local back_hold = HOLD.new(math.max(0.3, tonumber(S("menu_hold_seconds", 0.8)) or 0.8))
+local hold_enabled = S("menu_hold_back", true)
 function M.reset_controller()
   M.pad, M.hold_toggle = 0, false
   back_hold.started, back_hold.fired, back_hold.tap, back_hold.blocked = nil, nil, nil, true
@@ -109,7 +111,7 @@ local device = "keys"  -- what the hints at the bottom name: "keys" or "pad"
 local function say(text)
   if not text then return end
   M.status, M.status_until = text, M.tick + 150
-  if not M.dll then G.hud(text) end
+  if not M.dll and not (M.open and style_game and UI.ready()) then G.hud(text) end
 end
 
 -- Rows and tabs that only apply sometimes (it.hidden / cat.hidden: the
@@ -154,6 +156,9 @@ local function view_rows()
   return list, F.categories[M.tab]
 end
 M.view_rows = view_rows
+local function visible_count()
+  return page() and page().updates and math.min(6,ROWS) or ROWS
+end
 local function cursor() local pg = page() if pg then return pg.cursor end return M.cursor[M.tab] end
 local function scroll() local pg = page() if pg then return pg.scroll end return M.scroll[M.tab] end
 local function set_view(c, s)
@@ -215,7 +220,7 @@ end
 -- ------------------------------------------------------------- mailbox
 local seq, last_text = 0, nil
 local function mailbox_write(text)
-  if text == last_text then return end
+  if text == last_text and wml.read_u32(MAILBOX+0x14)==math.min(#text,TEXT_MAX) then return end
   last_text = text
   local n = math.min(#text, TEXT_MAX)
   local base = MAILBOX + TEXT_OFFSET
@@ -276,22 +281,61 @@ local function set_open(open, how)
   M.free_move = false
   for _, k in ipairs(TAKEN) do wml.take_key(k, open) end
   tap_armed = 0
-  UI.sound(M.ctx, open and "pause" or (how == "back" and "back" or "resume"))
+  UI.sound(M.ctx, open and (how=="update" and "popup" or "pause") or (how == "back" and "back" or "resume"))
   if open then
     check_dll()
     restore_pages(M.ctx)
     M.refresh_now = true
-    say(M.dll and "" or "Menu open (no overlay): " .. current_item().label)
+    say((M.dll or style_game and UI.ready()) and "" or "Menu open (no overlay): " .. current_item().label)
   else
-    remember_pages()
+    if page() and page().autoUpdate then
+      M.tab,M.resume=M.beforeNotice.tab,M.beforeNotice.resume
+      M.beforeNotice=nil
+    else remember_pages() end
     leave_pages(M.ctx, "close")
     last_text = nil
     if M.dll then mailbox_write("") end
   end
 end
 
+function M.device() return device end
+function M.dismissVisitor(pg)
+ if M.open and pg and pg.visitor and page()==pg then
+  set_open(false,"back")
+  M.resume=nil
+  return true
+ end
+end
+
+-- Open a particular section without replaying the remembered page stack.
+function M.open_camera(ctx)
+ M.ctx=ctx;leave_pages(ctx,'camera shortcut');M.resume=nil
+ for i,cat in ipairs(F.categories) do if cat.name=='Visual' then M.tab=i;break end end
+ set_open(true)
+ local it=F.items.visual_free_camera
+ if it and it.open then local pg=it.open(ctx,G.player(),it);pg.from=it.id;push_page(pg) end
+ M.refresh_now=true
+end
+
+-- Opens the menu straight on a page another part of the mod made (a talk in the street).
+function M.canNotice() return style_game and UI.ready() or M.dll end
+function M.show_page(ctx, tab, make)
+  if M.open or M.locked then return false end
+  local pg = make()
+  if type(pg) ~= "table" then return false end
+  if pg.autoUpdate then M.beforeNotice={tab=M.tab,resume=M.resume} end
+  M.ctx = ctx; leave_pages(ctx, "show page"); M.resume = nil
+  for i, cat in ipairs(F.categories) do if cat.name == tab then M.tab = i break end end
+  set_open(true,pg.autoUpdate and "update" or nil)
+  leave_pages(ctx, "show page")
+  push_page(pg)
+  M.refresh_now = true
+  return true
+end
+
 -- ------------------------------------------------------------- navigation
 local function move(dir)
+  local ROWS=visible_count()
   local list = view_rows()
   local n = math.max(1, #list)
   local c = math.min(cursor(), n)
@@ -312,7 +356,7 @@ local function move(dir)
     local ok, err = pcall(on.hover, M.ctx, G.player(), on)
     if not ok then wml.log("hover " .. tostring(on.label) .. ": " .. tostring(err)) end
   end
-  if not M.dll then
+  if not M.dll and not (style_game and UI.ready()) then
     local it = current_item()
     say(it.label .. " " .. F.value_text(it))
   end
@@ -322,7 +366,7 @@ local function switch_tab(dir)
   leave_pages(M.ctx, "tab")
   M.tab = step_tab(M.tab, dir)
   UI.sound(M.ctx, "lr")
-  if not M.dll then say("Tab: " .. F.categories[M.tab].name) end
+  if not M.dll and not (style_game and UI.ready()) then say("Tab: " .. F.categories[M.tab].name) end
 end
 
 local slide
@@ -330,7 +374,14 @@ local function adjust(ctx, dir)
   local it = current_item()
   if it.kind == "value" or it.kind == "choice" or it.kind == "list" then
     UI.sound(ctx, "lr")
-    say(F.adjust(ctx, it, dir, wml.key_down(KEY.fast)))
+    local choice=it.wrap and it.key and it.key:match('^g6_')
+    if choice and ((dir>0 and it.v==it.max) or (dir<0 and it.v==it.min)) then
+      dir=dir>0 and (it.min-it.max)/it.step or (it.max-it.min)/it.step
+    end
+    say(F.adjust(ctx, it, dir, not choice and wml.key_down(KEY.fast)))
+    if page() and it.key and it.key:match('^g6_') then
+      for i,row in ipairs(view_rows()) do if row==it then set_view(i); break end end
+    end
   elseif it.kind == "toggle" then
     say(F.toggle(ctx, it))
     M.toggle_sound(ctx, it)
@@ -383,7 +434,7 @@ end
 local function activate(ctx, row)
   -- Lists act on the entry shown on the row (picked with Left/Right).
   local it = row or current_item()
-  if it.kind == "header" then return end
+  if it.kind == "header" or it.fixed then return end
   if it.kind == "page" then
     local p = G.player()
     if p == 0 then UI.sound(ctx, "error"); say("Load a game first") return end
@@ -400,7 +451,7 @@ local function activate(ctx, row)
     M.toggle_sound(ctx, it)
     return
   end
-  UI.sound(ctx, "select")
+  if it.id~="update_alerts" then UI.sound(ctx, "select") end
   local result = F.activate(ctx, it)
   -- (a page that wants the cursor somewhere next: after a colour, its wear option)
   local pg = page()
@@ -479,8 +530,26 @@ local function track_device()
   if (M.pad & ~pad_prev) ~= 0 then device = "pad" end
 end
 
+-- Visitor reply pages only. Edge-triggered, no repeats or diagonals.
+local replyHeld=0
+local function visitorReply(ctx,pg)
+ replyHeld=replyHeld & nav()
+ if replyHeld~=0 then return true end
+ if not pg or not pg.quickReplies then return false end
+ local mask=nav() & 15
+ local choice
+ for i,bit in ipairs({PAD.UP,PAD.RIGHT,PAD.DOWN,PAD.LEFT}) do
+  if wml.key_pressed(tostring(i)) or mask==bit and nav_prev()&15==0 and pad_hit(bit) then
+   if choice then return true end
+   choice=i
+  end
+ end
+ if choice and pg.rows[choice] then replyHeld=mask;activate(ctx,pg.rows[choice]) end
+ return choice~=nil or mask~=0
+end
 function M.input(ctx, tick)
   M.tick, M.ctx = tick, ctx
+  if not M.open then replyHeld=0 end
   -- A tab that stopped applying (Customize as someone with no options) is
   -- left; rows that came and went keep the cursor on one that's there.
   if not shown(F.categories[M.tab]) then M.tab = step_tab(M.tab, 1) end
@@ -493,20 +562,22 @@ function M.input(ctx, tick)
   if tick % 100 == 0 then check_dll() end
   track_taps()
   track_device()
-  -- Open / close.
+  -- Open / close. (M.locked: the game's safe, trunk or cache is up; it has the controls.)
   if M.hold_toggle then
     M.hold_toggle = false
-    set_open(not M.open)
+    if not M.locked then set_open(not M.open) end
   end
-  if KEY.open ~= "" and wml.key_pressed(KEY.open) then set_open(not M.open) end
-  if combo_press ~= 0 and (M.pad & combo_hold) == combo_hold and (M.pad & combo_press) ~= 0 and (pad_prev & combo_press) == 0 then
+  if not M.locked and KEY.open ~= "" and wml.key_pressed(KEY.open) then set_open(not M.open) end
+  if not M.locked and combo_press ~= 0 and (M.pad & combo_hold) == combo_hold and (M.pad & combo_press) ~= 0 and (pad_prev & combo_press) == 0 then
     set_open(not M.open)
   end
   if M.open then
     if (wml.key_pressed(KEY.back) or pad_hit(PAD.B)) and #M.pages > 0 then
-      back_page(ctx)
+      if page().autoUpdate then set_open(false,"back") else back_page(ctx) end
     elseif wml.key_pressed(KEY.back) or pad_hit(PAD.B) then
       set_open(false, "back")
+    elseif visitorReply(ctx,page()) then
+      slide(ctx,nil,0)
     else
       if repeating("up", wml.key_down(KEY.up) or pad_down(PAD.UP)) then move(-1) end
       if repeating("down", wml.key_down(KEY.down) or pad_down(PAD.DOWN)) then move(1) end
@@ -530,12 +601,12 @@ function M.input(ctx, tick)
           if p == 0 then UI.sound(ctx, "error") break end
           local ok, msg = pcall(pr.run, ctx, p)
           if not ok then wml.log("prompt: " .. tostring(msg)); UI.sound(ctx, "error")
-          else UI.sound(ctx, "select"); if type(msg) == "string" then say(msg) end end
+          else if not pg.updates then UI.sound(ctx, "select") end; if type(msg) == "string" then say(msg) end end
           break
         end
       end
-      if wml.key_pressed(KEY.prev) or pad_hit(PAD.LB) then switch_tab(-1) end
-      if wml.key_pressed(KEY.next) or pad_hit(PAD.RB) then switch_tab(1) end
+      if not (pg and pg.updates) and (wml.key_pressed(KEY.prev) or pad_hit(PAD.LB)) then switch_tab(-1) end
+      if not (pg and pg.updates) and (wml.key_pressed(KEY.next) or pad_hit(PAD.RB)) then switch_tab(1) end
     end
   end
   M.update_free_move()
@@ -581,7 +652,7 @@ local function free_move_now()
   if tab == "Emotes" then return M.emote_free and not M.emote_playing() end
   -- (a page you type on, like renaming a saved place: the keys are the page's)
   local top = M.pages[#M.pages]
-  if top and top.typing then return false end
+  if top and (top.typing or top.updates) then return false end
   return true
 end
 local function update_free_move()
@@ -602,13 +673,13 @@ function M.controller(buttons, lt, rt)
   local pad = buttons | ((lt or 0) >= TRIGGER_PRESSED and PAD.LT or 0) | ((rt or 0) >= TRIGGER_PRESSED and PAD.RT or 0)
   M.pad = pad
   local replay, held_back = 0, false
-  -- (Settings > Hold Back/Select opens the menu; off unless switched on)
-  if F.items.menu_hold_back and F.items.menu_hold_back.v == true then
+  if hold_enabled then
     local toggle, tap, hide = HOLD.update(back_hold, (pad & PAD.BACK) ~= 0, os.clock(),
       M.open or G.playing(G.player()), M.open)
     if toggle then M.hold_toggle = true end
     replay, held_back = tap and PAD.BACK or 0, hide
   end
+  if M.open and page() and page().updates then swallow=pad;return true,0 end
   if M.open and block_input and M.free_move then
     swallow = (swallow & pad) | (pad & NAV_MASK)   -- (still hidden once it closes, until let go)
     return false, swallow
@@ -712,11 +783,16 @@ function M.build_frame(ctx)
     fr[#fr + 1] = { text = s, font = font, size = size, x = x, y = y, colour = colour }
   end
   -- Sizes: text heights in layout units, whatever the fonts' own sizes are.
+  -- (the update notes: a small box in the middle of the screen, not a second menu)
+  local K=page() and page().updates and math.min(K*.9,1.4) or K
   local heading = 26 * K / UI.line_height("giant")
   local row_size = 19 * K / UI.line_height("thin")
   local help_size = 16 * K / UI.line_height("thin")
-  local w = W * K
+  local notice=page() and page().updates
+  local ROWS=visible_count()
+  local w = notice and math.min(1060,430*K) or W*K
   local x0, y = MX, MY
+  if notice then x0,y=(1280-w)/2,math.max(18,(720-360*K)/2) end
   local cat = F.categories[M.tab]
   local list = view_rows()
   local n = #F.categories
@@ -724,25 +800,29 @@ function M.build_frame(ctx)
   local tab_h = 34 * K
   quad("ui_menu_box_base_c", x0, y, w, tab_h, { 128, 128, 128, box_alpha(200) })
   quad("ui_menu_box_edge", x0, y + tab_h - 3 * K, w, 3 * K)
-  local prev_name = F.categories[step_tab(M.tab, -1)].name:upper()
-  local next_name = F.categories[step_tab(M.tab, 1)].name:upper()
-  local cur_name = cat.name:upper()
   local pad = device == "pad"
-  local lb, rb = pad and "control_lb" or nil, pad and "control_rb" or nil
   local cx = x0 + w / 2
-  local cur_w = UI.width(ctx, "giant", cur_name) * heading
-  text("giant", heading, cur_name, cx - cur_w / 2, y + 4 * K, GOLD)
-  local side = 13 * K / UI.line_height("giant") * 1.4
-  local pw = UI.width(ctx, "giant", prev_name) * side
-  text("giant", side, prev_name, cx - cur_w / 2 - 18 * K - pw, y + 9 * K, DIM)
-  text("giant", side, next_name, cx + cur_w / 2 + 18 * K, y + 9 * K, DIM)
-  if pad then
-    quad(lb, x0 + 4 * K, y + 3 * K, 38 * K, 29 * K)
-    quad(rb, x0 + w - 42 * K, y + 3 * K, 38 * K, 29 * K)
+  if notice then
+    text("giant",heading,"SR TWEAKS",cx-UI.width(ctx,"giant","SR TWEAKS")*heading/2,y+4*K,GOLD)
   else
-    text("thin", help_size, "PGUP", x0 + 8 * K, y + 9 * K, DIM)
-    local pw2 = UI.width(ctx, "thin", "PGDN") * help_size
-    text("thin", help_size, "PGDN", x0 + w - 8 * K - pw2, y + 9 * K, DIM)
+    local prev_name = F.categories[step_tab(M.tab, -1)].name:upper()
+    local next_name = F.categories[step_tab(M.tab, 1)].name:upper()
+    local cur_name = cat.name:upper()
+    local lb, rb = pad and "control_lb" or nil, pad and "control_rb" or nil
+    local cur_w = UI.width(ctx, "giant", cur_name) * heading
+    text("giant", heading, cur_name, cx - cur_w / 2, y + 4 * K, GOLD)
+    local side = 13 * K / UI.line_height("giant") * 1.4
+    local pw = UI.width(ctx, "giant", prev_name) * side
+    text("giant", side, prev_name, cx - cur_w / 2 - 18 * K - pw, y + 9 * K, DIM)
+    text("giant", side, next_name, cx + cur_w / 2 + 18 * K, y + 9 * K, DIM)
+    if pad then
+      quad(lb, x0 + 4 * K, y + 3 * K, 38 * K, 29 * K)
+      quad(rb, x0 + w - 42 * K, y + 3 * K, 38 * K, 29 * K)
+    else
+      text("thin", help_size, "PGUP", x0 + 8 * K, y + 9 * K, DIM)
+      local pw2 = UI.width(ctx, "thin", "PGDN") * help_size
+      text("thin", help_size, "PGDN", x0 + w - 8 * K - pw2, y + 9 * K, DIM)
+    end
   end
   y = y + tab_h + 6 * K
   -- The box: dark base, ornaments top and bottom, heading, rows, scroll bar.
@@ -793,8 +873,9 @@ function M.build_frame(ctx)
       value = value:sub(3, -3)
     end
     local changeable = it.kind == "value" or it.kind == "choice" or it.kind == "list" or it.kind == "toggle"
-    local label_room = inner * 0.55
-    local label = fit(ctx, "thin", row_size, it.label, label_room)
+    -- (nothing stands on the right of a page or of a row that only says something)
+    local label_room = inner * ((it.kind == "page" or it.fixed and value == "") and 0.9 or 0.55)
+    local label = fit(ctx, "thin", row_size, (it.replyHint or "")..it.label, label_room)
     local ty = ry + (row_h - 19 * K) / 2 - 1 * K
     text("thin", row_size, label, x0 + 18 * K, ty, ON or GREY)
     if it.kind == "page" then
@@ -872,12 +953,18 @@ function M.build_frame(ctx)
   -- (collected first, then shrunk together if they'd run past the box)
   local hints = {}
   local function hint(image, label) hints[#hints + 1] = { image, label } end
-  if pad then
-    hint("a_button", page() and "ACCEPT" or "SELECT"); hint("b_button", "BACK"); hint("control_dpad", "MOVE / CHANGE")
+  if page() and page().updates then
+    hint(pad and "control_dpad" or nil,pad and "SCROLL" or "ARROWS SCROLL")
+    hint(pad and "b_button" or nil,pad and "EXIT" or "BACKSPACE EXIT")
+    hint(pad and "x_button" or nil,(pad and "" or "X ")..prompt_label(page().prompts[1]))
+  elseif pad then
+    if not it.fixed then hint("a_button", page() and "ACCEPT" or "SELECT") end
+    hint("b_button", "BACK"); hint("control_dpad", "MOVE / CHANGE")
     if combo_text ~= "" then hint(nil, combo_text:upper() .. " CLOSE") end
     for _, pr in ipairs(page() and page().prompts or {}) do hint(pr.pad:lower() .. "_button", prompt_label(pr)) end
   else
-    hint(nil, page() and "ENTER ACCEPT" or "ENTER SELECT"); hint(nil, "BACKSPACE BACK"); hint(nil, "ARROWS MOVE / CHANGE")
+    if not it.fixed then hint(nil, page() and "ENTER ACCEPT" or "ENTER SELECT") end
+    hint(nil, "BACKSPACE BACK"); hint(nil, "ARROWS MOVE / CHANGE")
     for _, pr in ipairs(page() and page().prompts or {}) do hint(nil, pr.key .. " " .. prompt_label(pr)) end
     hint(nil, KEY.open .. " CLOSE")
   end
@@ -941,12 +1028,17 @@ local function backdrop(lines)
 end
 
 function M.render(tick)
+  if M.logged_open ~= (M.open == true) then
+    M.logged_open = M.open == true
+    GAMEUI.logged_menu_draw = false
+    if wml.log then wml.log("Menu: " .. (M.logged_open and "opened" or "closed") .. "; tick=" .. tostring(tick) .. "; game look=" .. tostring(style_game)) end
+  end
   GAMEUI.backdrop = nil
   if M.open and style_game and UI.ready() and M.ctx and tick >= retry_at then
     local ok, fr = pcall(M.build_frame, M.ctx)
     if ok then
       GAMEUI.frame = fr
-      if M.dll and last_text ~= "" then mailbox_write("") end
+      if M.dll then mailbox_write("") end
       return
     end
     wml.log("menu (game look): " .. tostring(fr) .. "; temporary text fallback; retrying")
@@ -968,7 +1060,7 @@ function M.render(tick)
   local list = view_rows()
   if page() then lines[#lines + 1] = "> " .. page().title:upper() end
   local s = scroll()
-  local e = math.min(#list, s + ROWS - 1)
+  local e = math.min(#list, s + visible_count() - 1)
   if s > 1 then lines[#lines + 1] = "    ..." end
   for i = s, e do
     local it = list[i]
@@ -1009,18 +1101,7 @@ function M.render(tick)
 end
 
 
--- Settings > Menu look: the plain text or itsMJQ's game look, switched live
--- and kept in mod.ini (menu_style).
 F.add_rows("Settings", "master", {
-  { id = "menu_look", label = "Menu look", kind = "choice", needs = "none", options = { "Plain text", "Game style" },
-    v = style_game and 2 or 1, nosave = true,
-    help = "Plain text, or the game's own menu look (its fonts, gold bar, menu box and sounds) by itsMJQ. Switch to Game style again to retry it after a drawing problem.",
-    change = function(ctx, p, v, it)
-      M.set_style(it.v == 2 and "game" or "text")
-      if F.ADDONS then F.ADDONS.save_setting(wml.mod_folder .. "/mod.ini", "menu_style", M.style()) end
-    end },
-  { id = "menu_hold_back", label = "Hold Back/Select opens the menu", kind = "toggle", needs = "none", v = S("menu_hold_back", false),
-    help = "A third way to open and close the menu: hold Back (Select on PlayStation) for a moment. A short tap still reaches the game. F5 and " .. (combo_text ~= "" and combo_text or "RB + D-pad Down") .. " work either way." },
   { id = "menu_background", label = "Menu background", kind = "value", needs = "none", default = 0, min = 0, max = 100, step = 10,
     v = S("menu_background", 60),
     fmt = function(v) return v <= 0 and "Off" or string.format("%d%%", v) end,
@@ -1031,4 +1112,14 @@ function M.is_open() return M.open end
 function M.current() if not M.open then return nil end local it = current_item() return it end
 function M.tab_name() return F.categories[M.tab].name end
 
+-- Native music shortcuts also see navigation used by the overlay.
+-- Automatic track advance uses r4=0 and must remain available.
+G.hook(0x82217118,function(ctx)
+ if M.is_open() and ctx:r(4)~=0 then ctx:set_r(3,0);return end
+ ctx:call_original()
+end)
+G.hook(0x82217280,function(ctx)
+ if M.is_open() then ctx:set_r(3,0);return end
+ ctx:call_original()
+end)
 return M

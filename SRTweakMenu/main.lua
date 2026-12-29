@@ -15,6 +15,9 @@
 
 local G = require("game")
 local F = require("features")
+require("gta_aim_options").setup(F)
+local SR2_STYLES = require("sr2_style_visibility")
+local FADE = require("sr2_fade_probe")
 -- Quality-of-life rows after the SR2 Juiced Patch: added to their tabs, then
 -- the tweaks saved from the Settings tab put on every row, before anything
 -- below reads a row's start value.
@@ -30,7 +33,7 @@ SKINS.setup(F)
 -- there leaves only its rows out and the menu starts.
 local BT
 do
-  local ok, mod = pcall(require, "bullet_time")
+  local ok, mod = pcall(require, "classic_time")
   if ok and type(mod) == "table" then
     local okS, err = pcall(mod.setup, F)
     if okS then BT = mod else wml.log("Bullet Time: couldn't add its rows: " .. tostring(err)) end
@@ -49,23 +52,41 @@ end
 -- Saved places on the Teleport tab (myplaces.lua).
 local MYPLACES = require("myplaces")
 MYPLACES.setup(F)
+-- Limited Weapons & Cash Storage (loadout.lua).
+require("loadout").setup(F)
+require("car_theft").setup(F)
 -- Show active tweaks as a page of what's changed, and the two restores (defaults.lua).
 local DEFAULTS = require("defaults")
 DEFAULTS.setup(F, JUICED.forget_saved)
 -- Where every row is shown: tab order, tabs and pages (layout.lua).
 require("layout").apply(F)
+local inner
+do
+  local ok,mod=pcall(function()
+    local module=require("inner_menu")
+    module.install(F)
+    return module
+  end)
+  if ok then inner=mod else wml.log("Inner Circle unavailable: "..tostring(mod)) end
+end
+local hardWay=require("hard_way")
+hardWay.setup(F)
 DEFAULTS.snapshot()   -- (how the menu starts, before saved tweaks)
 JUICED.load_saved()
+JUICED.menu_open = function() return require("menu").is_open() end
 JUICED.install()
 local MENU = require("menu")
 EXTRAS.install(MENU)
 MYPLACES.install(MENU)
+require("loadout_probe").install()   -- (read-only log for Limited Weapons & Cash Storage; mod.ini loadout_probe)
+require("loadout").install(MENU)
+require("car_theft").install(MENU, require("loadout"))
 local WAYPOINT = require("waypoint")
 local HOMIES = require("homies")
 local FREECAM = require("freecam")
 local SNAPSHOT = require("snapshot")
-require("tribal_hud").enabled = function() return F.on("tribal_hud") or (F.enabled and require("hud_settings").preview ~= nil) end
-require("tribal_hud").input = function() return not MENU.is_open() and FREECAM.pad or {} end
+require("tribal_hud").enabled = function() return not F.on("hide_hud") and (F.on("tribal_hud") or (F.enabled and require("hud_settings").preview ~= nil)) end
+require("tribal_hud").input = function() return not MENU.is_open() and not FREECAM.on and FREECAM.pad or {} end
 F.items.tribal_hud.change = function(ctx, p, v, it)
   if it.v and require("tribal_hud").unavailable then
     it.v = false
@@ -128,12 +149,25 @@ local function update_noclip(ctx, p)
   local pad = FREECAM.pad
   local function axis(v) v = v / 32767 return math.abs(v) < 0.2 and 0 or v end
   local mx, mz = axis(pad.lx), axis(pad.ly)
-  local up = pad.rt / 255 - pad.lt / 255 + ((key("SPACE") or key("E")) and 1 or 0) - ((key("CTRL") or key("Q")) and 1 or 0)
+  local armed=F.on('noclip_weapons')
+  local up = (armed and (((pad.buttons&1)~=0 and 1 or 0)-((pad.buttons&2)~=0 and 1 or 0)) or pad.rt / 255 - pad.lt / 255) + ((key("SPACE") or key("E")) and 1 or 0) - ((key("CTRL") or key("Q")) and 1 or 0)
   local speed = (key("SHIFT") or (pad.buttons & 0x1000) ~= 0) and 30 or 10
   local function flat(x, z) local l = math.sqrt(x * x + z * z) if l < 1e-4 then return 0, 0 end return x / l, z / l end
   local rx, rz = flat(read_f32(G.CAMERA + 80), read_f32(G.CAMERA + 88))
   local fx, fz = flat(read_f32(G.CAMERA + 104), read_f32(G.CAMERA + 112))
   local pos = noclip.pos
+  if armed then
+    -- Repeated teleport cancels weapon actions. Hold the physics body in place instead.
+    local x,y,z=G.vec(p+G.P.POS)
+    if mx==0 and mz==0 and up==0 and (pos[1]-x)^2+(pos[2]-y)^2+(pos[3]-z)^2<.01 then
+      local ctrl=read_u32(p+476)
+      if G.pointer_ok(ctrl) then
+        local body=read_u32(ctrl+8)
+        if G.pointer_ok(body) then for i=16,24,4 do write_f32(body+i,0) end end
+      end
+      return
+    end
+  end
   pos[1] = pos[1] + (rx * mx + fx * mz) * speed * dt
   pos[2] = pos[2] + up * speed * dt
   pos[3] = pos[3] + (rz * mx + fz * mz) * speed * dt
@@ -150,6 +184,9 @@ F.update_noclip = update_noclip
 -- Drawn before the game's HUD in its 2D pass (gameui.lua), so the HUD,
 -- neighbourhood names, mission text and subtitles stay on top of it.
 local UI = require("gameui")
+-- Free camera / photo mode with the HUD hidden: no scripted pop-up or prompt on screen (the minigames, Locked
+-- Cars' door prompt, the loadout's prompts); with the HUD kept on, they stay.
+UI.script_ui_hidden = function() return FREECAM.on and F.on("hide_hud") end
 local fx = { health = 0, sprint = 0, clock = nil }
 -- Soft and round: the screen as a grid of cells, each corner darkened by how
 -- far it is from the middle (an oval the shape of the screen), so the shade
@@ -218,7 +255,11 @@ local function update_effects(p)
     local glow=H.glow({health=ratio,low_health=limit,time=now,health_glow=1,
       health_recovering=ratio>limit,health_beat_age=beat and now-beat.at,
       health_beat_period=beat and beat.period},'health')
-    vignette(health_ops,{120,0,0},fx.health*(.58+.42*glow.pulse),190)
+    -- (under Bullet Time's vignette, and only a hint of it there with a full bar, coming back as the bar drains)
+    local okB,BT=pcall(require,'bullet_time')
+    local bt=okB and type(BT)=='table' and BT.fx or nil
+    local under=bt and (bt.s or 0)*.75*math.max(0,math.min(1,bt.mv or 1)) or 0
+    vignette(health_ops,{120,0,0},fx.health*(.58+.42*glow.pulse)*(1-under),190)
   end
   -- Low sprint: from 40% left, darker as the meter empties (the meter the
   -- HUD shows, refill included).
@@ -234,9 +275,10 @@ local function update_effects(p)
   if fx.sprint > 0.01 then vignette(list, { 0, 0, 0 }, fx.sprint, 200) end
   -- Exhaustion below red; both are submitted before every native/custom
   -- HUD element. Never draw either vignette in the foreground menu pass.
-  for _,op in ipairs(health_ops) do list[#list+1]=op end
+  -- (the red goes under Bullet Time's look, gameui.lua draws it first)
+  UI.overlay_under = #health_ops > 0 and health_ops or nil
   -- Bullet Time's look and meter, over the screen effects and under the HUD.
-  if BT and show then
+  if BT and show and BT.available() then
     local okB, err = pcall(BT.ops, list)
     if not okB and not fx.bt_failed then fx.bt_failed = true; wml.log("Bullet Time: drawing failed: " .. tostring(err)) end
   end
@@ -309,26 +351,55 @@ G.hook(G.INPUT_GET_STATE, function(ctx)
   if user ~= 0 then return end
   if state == 0 or (ctx:r(3) & 0xFFFFFFFF) ~= 0 then MENU.reset_controller(); return end
   local buttons = read_u16(state + 4)
+  if inner and inner.phonePad then
+    local mask=inner.phonePad(buttons,MENU.is_open() or MENU.combo_down(buttons) or F.noclip_active or FREECAM.on)
+    if mask~=0 then buttons=buttons & ~mask;write_u16(state+4,buttons) end
+  end
+  if inner and inner.answerPad then
+    local mask=inner.answerPad(buttons,MENU.is_open() or MENU.combo_down(buttons) or F.noclip_active)
+    if mask~=0 then buttons=buttons & ~mask;write_u16(state+4,buttons) end
+  end
   ADDONS.set_combo(MENU.combo_down(buttons)
     or (stop_press ~= 0 and (buttons & stop_hold) == stop_hold and (buttons & stop_press) ~= 0))
+  local camera_hide=require("camera_quick").pad(buttons,F.items.camera_shortcut.v)
+  buttons=buttons & ~camera_hide
   local flying = FREECAM.capture(state)
   local blank, hide, replay = MENU.controller(buttons, read_u8(state + 6), read_u8(state + 7))
+  local menu_blank = blank
+  -- (the safe, trunk or cache has the controls while it's up, and the game sees none)
+  local loadout_blank, loadout_hide = require("loadout").controller(buttons)
+  if loadout_blank then blank = true end
+  hide = hide | loadout_hide
+  local theft_blank, theft_hide, theft_press, theft_camera = require("car_theft").controller(buttons)
+  if theft_blank then blank = true end
+  local talk_hide = inner and inner.pad and inner.pad(buttons) or 0
+  -- (a Locked Cars minigame alone leaves you the right stick: you can look round while you work)
+  local keep_camera = theft_camera and not menu_blank and not loadout_blank
+  hide = hide | theft_hide | talk_hide
+  if theft_press ~= 0 then replay = (replay or 0) | theft_press end
+  hide=hide|camera_hide
+  local musicButtons=0
   if flying and not blank then
+    if not MENU.is_open() and not MENU.combo_down(buttons) and not G.in_cutscene()
+      and read_u32(0x827E69D4)==1 then
+      musicButtons=buttons & ~hide & 0x000C
+    end
     -- The free camera has the pad: the game sees nothing pressed, and a new
     -- packet number so a stick held when it started doesn't keep walking.
     write_u32(state, read_u32(state) + 1)
     blank = true
   end
+  if flying then keep_camera = false end
   if F.noclip_active and not blank then
-    -- No Clip has the left stick, triggers and A.
-    write_u16(state + 8, 0); write_u16(state + 10, 0); write_u8(state + 6, 0); write_u8(state + 7, 0)
-    buttons = buttons & ~0x1000 & 0xFFFF
+    write_u16(state + 8, 0); write_u16(state + 10, 0)
+    if F.on('noclip_weapons') then buttons=buttons & ~0x1003
+    else write_u8(state + 6, 0);write_u8(state + 7, 0);buttons=buttons & ~0x1000 end
     write_u16(state + 4, buttons)
   end
   if blank then
     -- Menu open: the game sees a pad with nothing pressed.
-    write_u16(state + 4, 0); write_u8(state + 6, 0); write_u8(state + 7, 0)
-    for i = 8, 14, 2 do write_u16(state + i, 0) end
+    write_u16(state + 4, musicButtons); write_u8(state + 6, 0); write_u8(state + 7, 0)
+    for i = 8, keep_camera and 10 or 14, 2 do write_u16(state + i, 0) end
     write_u32(state, read_u32(state) + 1)
     return
   end
@@ -367,7 +438,7 @@ end)
 -- God mode also covers what the invulnerability flag lets through: an
 -- explosion's fire on you, and the damage it does.
 G.hook(G.IGNITE, function(ctx)
-  if F.on("god") and not F.killing_self and (ctx:r(3) & 0xFFFFFFFF) == read_u32(G.PLAYER) then ctx:set_r(3, 0) return end
+  if (F.on("god") or F.on("ghost_rider")) and not F.killing_self and (ctx:r(3) & 0xFFFFFFFF) == read_u32(G.PLAYER) then ctx:set_r(3, 0) return end
   ctx:call_original()
 end)
 
@@ -440,7 +511,7 @@ G.hook(G.TAKE_DAMAGE, function(ctx)
   if alive and read_f32(victim + G.P.HEALTH) <= 0 then F.character_line("combat - congratulate self", 250) end
   if alive then F.saints_hit(ctx, p0, victim, read_f32(victim + G.P.HEALTH) <= 0) end
   -- Bullet Time's meter: a kill by you refills it, a headshot (a hit asking 600 or more) more.
-  if alive and BT and read_f32(victim + G.P.HEALTH) <= 0 then pcall(BT.note_kill, asked) end
+  if alive and BT and BT.available() and read_f32(victim + G.P.HEALTH) <= 0 then pcall(BT.note_kill, asked) end
 end)
 
 -- --------------------------------------------------------- vehicle god mode
@@ -482,20 +553,38 @@ end)
 
 -- ------------------------------------------------------------ the update
 G.hook(G.UPDATE, function(ctx)
+  require("camera_quick").maintain(ctx,F,MENU,FREECAM)
   FREECAM.before_update()
   JUICED.before(ctx)
   ctx:call_original()
   tick = tick + 1
+  SR2_STYLES.check(ctx)
+  FADE.check(ctx, F, tick)
   last_update = os.clock()
   G.release_scripts(ctx)          -- scripts held until the world is up
+  require("camera_quick").poll(F)
+  hardWay.session(G,hardWay.isSolo)
   MENU.input(ctx, tick)
+  if hardWay.pending then
+    local ok,err=pcall(hardWay.tick,ctx,MENU,inner,FREECAM.on or F.noclip_active)
+    if not ok then hardWay.pending=false;wml.log("Update alert skipped: "..tostring(err)) end
+  end
+  require("camera_quick").activate(ctx,F,MENU,FREECAM)
   F.set_menu_open(MENU.is_open())
   F.update(ctx)
+  if inner then
+    inner.cameraBusy=FREECAM.on or F.noclip_active
+    local ok=pcall(inner.tick,MENU.is_open(),ctx)
+    if not ok then inner=nil;wml.log("Inner Circle update disabled") end
+  end
   if not MENU.is_open() then require("hud_settings").preview = nil end  -- (a HUD preview ends with the menu)
   require("tribal_hud").tick()
-  require("hud_layout").preview(MENU.current(),F.on('tribal_hud'))
+  require("hud_layout").preview(MENU.current(),F.on('tribal_hud') and not F.on('hide_hud'))
   JUICED.after(ctx)
   EXTRAS.after(ctx)
+  require("loadout_probe").after(ctx, MENU.pad)
+  require("loadout").after(ctx)
+  require("car_theft").after(ctx)
   SKINS.after(ctx)
   MYPLACES.after()
   WAYPOINT.enabled = F.on("waypoint_auto") and not WAYPOINT.standalone
@@ -543,11 +632,15 @@ G.hook(G.UPDATE, function(ctx)
     end
     F.set_fitting(p, viewing and tab == "Customize" and not previewing)
     F.unarm_for_customize(ctx, p, viewing and tab == "Customize" and F.model.name == nil)
-    FREECAM.orbit(ctx, viewing and true or false, viewing and F.facing_yaw(car or p) or 0,
-      car and { target = car, dist = 7.0, height = 0.6, min = 3.0, max = 14.0 } or nil)
+    -- (the trunk's views are on this camera too: this would switch them off every update)
+    if not FREECAM.fixed then
+      FREECAM.orbit(ctx, viewing and true or false, viewing and F.facing_yaw(car or p) or 0,
+        car and { target = car, dist = 7.0, height = 0.6, min = 3.0, max = 14.0 } or nil)
+    end
   end
   update_noclip(ctx, G.player())
   update_effects(G.player())
+  pcall(F.bt_drive, G.player())
   -- Snapshot's shortcut while our free camera is on: ours steps aside, so
   -- the next press opens Snapshot (it won't open over a camera in mode 5).
   if FREECAM.on and SNAPSHOT.shortcut(FREECAM.pad.buttons) then
@@ -562,7 +655,8 @@ G.hook(G.UPDATE, function(ctx)
     F.items.free_cam.v = false
     G.hud(FREECAM.why or "Free camera off")
   end
-  if FREECAM.on then F.items.cam_mode.v = FREECAM.mode end   -- Enter / A switches to the shot
+  FREECAM.keep(ctx, F)
+  if FREECAM.on or FREECAM.gone then F.items.cam_mode.v = FREECAM.mode; FREECAM.gone = nil end   -- Enter / A switches to the shot
   SNAPSHOT.publish(G.scripts_ready, FREECAM.on or FREECAM.orbiting)
   WAYPOINT.god = function() return F.on("god") end
   WAYPOINT.shield = function(on, p) F.shield("waypoint", on, p) end
@@ -606,11 +700,14 @@ G.hook(G.UPDATE, function(ctx)
   if run_mult ~= 1 and enabled and F.items.run.v and speed >= walk_speed then
     ex, ez = dx * (run_mult - 1), dz * (run_mult - 1)
   end
-  -- Bullet Time's Your speed: you a little faster than the slowed world, the same nudge along
-  -- your own movement (1 when it isn't running).
-  local boost = BT and BT.player_boost or 1
-  if boost > 1.001 and speed > 0.2 then
-    ex, ez = ex + dx * (boost - 1), ez + dz * (boost - 1)
+  -- Bullet Time: you move a little faster than the slowed world (bullet_time.lua's boost, 1 when
+  -- it isn't running), the same nudge along your own movement.
+  do
+    local ok, BT = pcall(require, "bullet_time")
+    local boost = (F.BT and F.BT.fx.was_on and F.BT.player_boost) or (ok and BT and BT.player_boost) or 1
+    if boost > 1.001 and speed > 0.2 then
+      ex, ez = ex + dx * (boost - 1), ez + dz * (boost - 1)
+    end
   end
   -- Soft landing: the game measures a fall from the position saved at +404.
   -- Keeping it at the current position means every landing counts as a
@@ -666,9 +763,68 @@ G.hook(G.UPDATE, function(ctx)
     nudge(ctx, p, ex, 0, ez)
     last_pos = { x + ex, y, z + ez }
   end
+  -- Bullet Time: your homies keep up with you. Everyone following you (the HUD's follower list)
+  -- gets the same nudge along their own movement as you do, so they move at your speed, not the
+  -- slowed world's. Not in a car, not while down, and nothing after a jump in place (a teleport).
+  do
+    local ok, BT = pcall(require, "bullet_time")
+    local boost = (F.BT and F.BT.fx.was_on and F.BT.player_boost) or (ok and BT and BT.player_boost) or 1
+    local seen = F.bt_homies or {}
+    F.bt_homies = {}
+    -- (and the afterimages' memory of their own, made once from here, the game's own update)
+    if boost > 1.001 then
+      local okA, AI = pcall(require, "afterimage")
+      if okA and type(AI) == "table" and not AI.mem then pcall(AI.prepare, ctx, G) end
+      -- (and which animation player is yours, for Bullet Time's quicker moves)
+      local owner = read_u32(p + G.ANIM_OWNER)
+      local handle = G.pointer_ok(owner) and read_u32(owner + G.OWNER_ANIM_PLAYER) or 0
+      if handle ~= 0 and handle ~= F.bt_anim_handle then
+        local okP, ptr = pcall(G.call, ctx, BT.ANIM_PLAYER_OF, { handle })
+        F.bt_anim_handle = handle
+        BT.anim_player = (okP and G.pointer_ok(ptr)) and (ptr & 0xFFFFFFFF) or 0
+      end
+    end
+    if boost > 1.001 then
+      local n = math.min(read_u32(G.FOLLOWER_COUNT) or 0, 10)
+      for i = 0, n - 1 do
+        local h = read_u32(G.FOLLOWER_SLOTS + i * G.FOLLOWER_SLOT_SIZE + 188)
+        local index = h & 0xFFFF
+        local obj = (h ~= 0 and index < 4096) and read_u32(G.OBJECTS + 12 + index * 16) or 0
+        if obj ~= 0 and obj ~= p and read_u32(obj + 68) == h and read_u32(obj + 72) == 1
+          and (read_f32(obj + G.P.HEALTH) or 0) > 0 and not (function()      -- (driving or riding along)
+            local st = read_u32(obj + G.P.STATE)
+            if st == 9 or st == 12 then return false end
+            local vi = read_u32(obj + G.P.VEHICLE) & 0xFFFF
+            local vo = vi > 0 and vi < 4096 and read_u32(G.OBJECTS + 12 + vi * 16) or 0
+            return vo ~= 0 and read_u32(vo + 72) == 5
+          end)() then
+          local hx, hy, hz = G.vec(obj + G.P.POS)
+          local was = seen[h]
+          if was then
+            local mx, mz = hx - was[1], hz - was[3]
+            local step = math.sqrt(mx * mx + mz * mz)
+            if step * rate > 0.2 and step < max_step and math.abs(hy - was[2]) < max_step then
+              local bx, bz = mx * (boost - 1), mz * (boost - 1)
+              nudge(ctx, obj, bx, 0, bz)
+              hx, hz = hx + bx, hz + bz
+            end
+          end
+          F.bt_homies[h] = { hx, hy, hz }
+        end
+      end
+    end
+  end
 end)
-if G.broken[G.UPDATE] then
-  wml.log("SR Tweak Menu can't run here: the loader can't hook the game update (82209E30) in this saintsrow.exe")
+
+-- Bullet Time's afterimages: copies of you drawn by the game's own character draw (afterimage.lua).
+do
+  local okA, AI = pcall(require, "afterimage")
+  if okA and type(AI) == "table" then pcall(AI.install, G) end
+end
+-- and the step that moves your animations on, for Bullet Time's quicker moves (bullet_time.lua)
+do
+  local okB, BT = pcall(require, "bullet_time")
+  if okB and type(BT) == "table" and BT.install_anim then pcall(BT.install_anim, G) end
 end
 
 wml.log(string.format("SR Tweak Menu: run x%.2f, jump x%.2f, rapid fire %s; menu key %s (debug=%s)", F.items.run_speed.v, F.items.jump_boost.v,
@@ -683,9 +839,12 @@ do
   local function quiet() return MENU.is_open() end
   local function aim(n) return function() return F.enabled and F.items.aim_style.v == n and not FREECAM.on end end
   F.addon.precise = ADDONS.load("Precise Aim", dir .. "/precise_aim", { gate = true, quiet = quiet, live = aim(2) })
+  F.addon.gta = ADDONS.load("GTA Inspired Precise Aim", dir .. "/gta_aim", { gate = true, release_initial = true, quiet = quiet, live = function() return aim(4)() and not MENU.is_open() end })
   F.addon.fine = ADDONS.load("Fine Aim", dir .. "/fine_aim", { gate = "hooks", quiet = quiet, live = aim(3) })
   F.ADDONS = ADDONS
   F.sync_aim_camera()
   F.apply_aim_button()
   F.apply_precise_turning()
 end
+
+require("map_4k_diagnostics")

@@ -37,10 +37,8 @@ local GPS_TARGET         = 0x839E125C  -- 3 floats: where the current route ends
 local GPS_PATH           = 0x82FFE744  -- the current route (0 = none): a ring of road segments, +4 = the last one, segment+12 = its road data
 local GPS_PATH_NEW       = 0x83005148  -- where the route builder puts a route first; the GPS copies it to GPS_PATH
 local NEAREST_ON_ROAD    = 0x82594690  -- (road data, pos*, out*): the point on that road nearest pos, with the road's real height
--- (A mission's own waypoint, the blue one, is type 1. Auto-teleport and
--- "Teleport to waypoint" never use it: only your green one counts. It has
--- its own row, "Teleport to mission waypoint", below.)
-local MISSION_ID         = 0x82B3106C  -- u32: the mission being played, 0 = none (itsMJQ)
+-- (A mission's own waypoint, the blue one, is type 1. It is deliberately
+-- never used: only your green one counts.)
 
 -- Teleporting.
 local STREAM_AT       = 0x82510520  -- (pos*, 0, 0): load the world around a spot
@@ -53,7 +51,7 @@ local RAYCAST_FREE = 0x820C7850  -- (result*)
 local RAY_RADIUS   = 0x82038850  -- 0.425: the character capsule's radius
 local RAY_FILTER   = 0x828279D0  -- the collision filter word the game's probe passes
 
-local INVULNERABLE = 1  -- bit at player+212: the game's invulnerability (turn_invulnerable)
+local INVULNERABLE = 1  -- flags at +212
 
 local close_map = wml.setting("waypoint_close_map", true)
 local debug_on = wml.setting("debug", false)
@@ -128,9 +126,7 @@ end
 -- fall start (+404) kept at the player, so no fall damage, stumble or
 -- ragdoll. Put back as it was afterwards.
 local function set_invulnerable(p, want)
-  local flags = read_u32(p + 212)
-  if want then flags = flags | INVULNERABLE else flags = flags & ~INVULNERABLE & 0xFFFFFFFF end
-  write_u32(p + 212, flags)
+  G.set_invulnerable(p, want)
 end
 local shield_was, shield_until = nil, 0
 local tick, rate = 0, 50
@@ -158,6 +154,7 @@ local function teleport(ctx, p, x, y, z, stream)
   if stream then call(ctx, STREAM_AT, { pos, 0, 0 }) end
   call(ctx, PLAYER_TELEPORT, { p, pos, rows })
   write_f32(p + 404, x); write_f32(p + 408, y); write_f32(p + 412, z)
+  log(string.format("waypoint teleport: %.1f %.1f %.1f", x, y, z))
   if W.on_teleport then W.on_teleport() end
 end
 
@@ -286,20 +283,14 @@ end
 local function start(ctx, p)
   local r = request
   request = nil
+  local rx, ry, rz
   if r.mission then
-    -- A mission's target carries its real height (a bridge, a roof), so the
-    -- player goes straight onto it; no road needed.
-    if math.abs(r.x) < 10000 and math.abs(r.z) < 10000 and math.abs(r.y) < 2000 then
+    if math.abs(r.x)<10000 and math.abs(r.z)<10000 and math.abs(r.y)<2000 then
       shield_on(p)
-      teleport(ctx, p, r.x, r.y + 0.25, r.z, true)
-      shield_until = tick + 90
-      G.hud("Teleported to the mission waypoint")
-    else
-      G.hud("Couldn't read the mission waypoint")
-    end
+      teleport(ctx,p,r.x,r.y+.25,r.z,true)
+    else G.hud('Invalid mission coordinates') end
     return
   end
-  local rx, ry, rz
   if r.road then rx, ry, rz = r.road[1], r.road[2], r.road[3] else rx, ry, rz = route_end(ctx) end
   if not rx then
     G.hud("Couldn't read the route to your waypoint")
@@ -317,6 +308,33 @@ end
 
 -- "Take me to my waypoint now": your own (green) map waypoint only; a
 -- mission's blue one is left alone. Returns the message for the menu.
+local fixed
+function W.routeBusy(ours)
+ return read_u32(GPS_PATH)~=0 and (not ours or read_u8(GPS_TYPE)~=1)
+end
+local function outing()
+ if W.standalone or not W.innerGoal or read_u32(0x82B3106C)~=0 or G.in_cutscene() then return end
+ local ok,v,id=pcall(W.innerGoal)
+ if ok and v and id and type(v)=="table" and type(v[1])=="number" and type(v[2])=="number" and type(v[3])=="number"
+   and math.abs(v[1])<10000 and math.abs(v[2])<2000 and math.abs(v[3])<10000 then return v,id end
+end
+function W.fixed()
+  if outing() then return true end
+  if read_u32(0x82B3106C)==0 or read_u8(GPS_TYPE)~=1 or read_u32(GPS_PATH)==0 or G.in_cutscene() then return false end
+  local x,y,z=vec(GPS_TARGET)
+  return fixed~=nil and fixed.age>=100 and fixed.mission==read_u32(0x82B3106C) and (x-fixed.x)^2+(z-fixed.z)^2<.25
+end
+function W.mission()
+  local point,id=outing()
+  if point then
+    request={mission=true,outing=id,point=point,x=point[1],y=point[2],z=point[3]}
+    return "Going to Inner Circle destination"
+  end
+  if not W.fixed() then return 'No fixed mission destination' end
+  local x,y,z=vec(GPS_TARGET)
+  request={x=x,y=y,z=z,mission=true}
+  return 'Going to mission waypoint'
+end
 function W.go_now()
   if W.standalone then return "Teleport to Waypoint mod is ticked; its key 8 does this" end
   if read_u32(GPS_PATH) == 0 then return "No waypoint set: put one on the map first" end
@@ -326,49 +344,21 @@ function W.go_now()
   return "Going to your waypoint"
 end
 
--- "Teleport to mission waypoint" (by itsMJQ): a mission's blue waypoint,
--- once it has stayed put for 100 updates (about two seconds), so a target
--- that follows a moving car or person is never used.
-local fixed = nil
-local function mission_route()
-  return read_u32(MISSION_ID) ~= 0 and read_u8(GPS_TYPE) == 1 and read_u32(GPS_PATH) ~= 0 and not G.in_cutscene()
-end
-function W.fixed()
-  if not mission_route() or not fixed then return false end
-  local x, _, z = vec(GPS_TARGET)
-  return fixed.age >= 100 and fixed.mission == read_u32(MISSION_ID) and (x - fixed.x) ^ 2 + (z - fixed.z) ^ 2 < 0.25
-end
-function W.mission()
-  if not W.fixed() then return "No mission waypoint that stays put" end
-  local x, y, z = vec(GPS_TARGET)
-  request = { x = x, y = y, z = z, mission = true }
-  return "Going to the mission waypoint"
-end
-local function track_mission_target()
-  if mission_route() then
-    local x, _, z = vec(GPS_TARGET)
-    local id = read_u32(MISSION_ID)
-    if not fixed or fixed.mission ~= id or (x - fixed.x) ^ 2 + (z - fixed.z) ^ 2 >= 0.25 then
-      fixed = { x = x, z = z, age = 0, mission = id }
-    else
-      fixed.age = fixed.age + 1
-    end
-  else
-    fixed = nil
-  end
-  if request and request.mission and not W.fixed() then request = nil end
-end
-
 -- ----------------------------------------------------------------- hooks
 
 -- The pause map setting the player's waypoint.
 G.hook(GPS_SET, function(ctx)
-  local from_map = W.enabled and ctx:lr() == MAP_SET_CALL and (ctx:r(5) & 0xFF) == 0
+  local from_map = ctx:lr() == MAP_SET_CALL and (ctx:r(5) & 0xFF) == 0
   local x, y, z
   if from_map then x, y, z = vec(ctx:r(4)) end
   ctx:call_original()
   if not from_map then return end
   if (ctx:r(3) & 0xFF) == 0 or read_u8(G.MULTIPLAYER) ~= 0 then return end
+  if wml.log then
+    local ok,stamp=pcall(function() return os.date("%H:%M:%S") end)
+    wml.log(string.format("map pin %s: %.2f %.2f %.2f",ok and stamp or "local",x,y,z))
+  end
+  if not W.enabled then return end
   -- The route exists right now (it is gone again by the next update), so
   -- take its end point here; the clicked spot is still in r4's memory.
   local rx, ry, rz = route_end(ctx, ctx:r(4))
@@ -397,7 +387,17 @@ end)
 
 -- Called every game update from main.lua.
 function W.update(ctx)
-  track_mission_target()
+  local mission=read_u32(0x82B3106C)
+  if mission~=0 and read_u8(GPS_TYPE)==1 and read_u32(GPS_PATH)~=0 and not G.in_cutscene() then
+    local x,y,z=vec(GPS_TARGET)
+    if not fixed or fixed.mission~=mission or (x-fixed.x)^2+(z-fixed.z)^2>=.25 then
+      fixed={x=x,z=z,age=0,mission=mission}
+    else fixed.age=fixed.age+1 end
+  else fixed=nil end
+  if request and request.outing then
+    local point,id=outing()
+    if point~=request.point or id~=request.outing then request=nil end
+  elseif request and request.mission and (read_u32(0x82B3106C)==0 or not W.fixed()) then request=nil end
   tick = tick + 1
   updates = updates + 1
   local now = os.time()

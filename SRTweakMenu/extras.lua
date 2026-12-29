@@ -113,7 +113,8 @@ local SPRINT_PRESETS = {
 local SPRINT_NAMES = {}
 for i, p in ipairs(SPRINT_PRESETS) do SPRINT_NAMES[i] = p[1] end
 local function sprint_write(preset)
-  local use, recharge = preset[2] * 1000, preset[3] * 1000
+  -- (F.sprint_factor: what you're carrying makes it run out sooner; loadout.lua)
+  local use, recharge = preset[2] * 1000 / (F.sprint_factor or 1), preset[3] * 1000
   keep(SPRINT.USE, use); keep(SPRINT.RECHARGE, recharge); keep(SPRINT.DELAY, preset[4] * 1000)
   keep(SPRINT.RATIO, use / recharge); keep(SPRINT.PANT, recharge * preset[5]); keep(SPRINT.JUMP, preset[6])
 end
@@ -139,20 +140,8 @@ local CAN_HEAL, CAN_ACT = 0x8000, 0x2400
 
 -- ================================================================ D-pad taunts
 --
--- Multiplayer's three taunts (anim actions 598, 599, 600 on D-pad up, left
--- and right) are behind an inline multiplayer test in the controls update,
--- so they're played here on a D-pad press, with the game's own call and
--- the same tests (+508 state 23 = no, +1956 must be -1). Left and right do
--- nothing on foot in single player; up is recruit, so it's an option.
--- The pad read 0x827166D0(user, XINPUT_STATE*): buttons u16 at +4; the
--- keyboard's arrow keys reach the game through it too.
-local PAD_STATE = 0x827166D0
-local PAD_UP, PAD_LEFT, PAD_RIGHT = 0x1, 0x4, 0x8
-local TAUNT_ACTION = 597   -- + 1, 2, 3
--- (Multiplayer style is features.lua's, after itsMJQ: down, left and right,
--- played over what you're doing, with a voice line.)
-local TAUNT_MODES = { "Off", "Left and right", "Up, left and right", "Multiplayer style" }
-local taunt = { previous = 0, want = nil }
+-- (the taunts are features.lua's: Weapons > Aiming & Switching > D-Pad set to
+-- Taunts, merged from this file's version)
 
 -- ================================================================ stores 24/7
 --
@@ -535,6 +524,9 @@ local function fmtint(v) return string.format("%d", v) end
 
 function E.setup(features)
   F = features
+  function F.sprint_apply()
+    if not mp() then sprint_write(SPRINT_PRESETS[F.items.sprint_preset.v] or SPRINT_PRESETS[1]) end
+  end
 
   F.add_rows("Player", nil, {
     { id = "no_regen", label = "No health regen", kind = "toggle", needs = "none", v = S("no_health_regen", false),
@@ -558,10 +550,6 @@ function E.setup(features)
         end
       end,
       update = function() end },
-    { id = "dpad_taunts", label = "D-pad taunts", kind = "value", needs = "none", default = 1, min = 1, max = #TAUNT_MODES, step = 1,
-      v = S("dpad_taunts", 1), fmt = named(TAUNT_MODES),
-      help = "Taunts on foot: D-pad left and right, or up too (up still recruits). Multiplayer style (itsMJQ): down, left and right, with voice lines. Not while Weapon switch uses the D-pad.",
-      update = function() end },
   })
 
   F.add_rows("Vehicles", nil, {
@@ -583,18 +571,7 @@ function E.setup(features)
       help = "How much of the game's spin damping cars keep (0.5 = half)." },
   })
 
-  F.add_rows("Weapons", "give_weapon", {
-    { id = "give_item", label = "Give item", kind = "list", items = ITEM_LIST,
-      help = "Weed, booze, drinks and food, as the stores sell them: Left / Right picks, Enter puts them in your inventory.",
-      run = function(ctx, p, _, it)
-        local item = ITEM_LIST[it.v]
-        local n = F.items.give_item_count.v
-        G.script(ctx, string.format('inv_item_add("%s", %d, "#PLAYER#")', item[1], n))
-        return string.format("Given: %d x %s", n, item[2])
-      end },
-    { id = "give_item_count", label = "How many", kind = "value", needs = "none", default = 1, min = 1, max = 10, step = 1,
-      v = 1, oneshot = true, nosave = true, fmt = fmtint, help = "How many of the item Give item hands you." },
-  })
+  -- (Give item: Player > Items has the same food and drugs, so it isn't added)
 
   local fp_default = math.floor(fp_fov + 0.5)
   F.add_rows("Visual", nil, {
@@ -734,7 +711,8 @@ local function hood_record(ctx, name)
   return idx, base + idx * 256
 end
 local function mission_done(ctx, name)
-  local rec = G.call(ctx, MISSION_FIND, { G.call(ctx, G.NAME_HASH, { G.cstr(ctx, name, 0), 0 }) })
+  local hash = G.call(ctx, G.NAME_HASH, { G.cstr(ctx, name, 0), 0 })
+  local rec = G.call(ctx, MISSION_FIND, { hash })
   return G.pointer_ok(rec) and (read_u8(rec + 4) & 0x40) ~= 0
 end
 local function hood_step(ctx)
@@ -836,21 +814,6 @@ function E.install(menu)
     write_u32(p + CAPS, caps | CAN_HEAL)
   end)
 
-  hook(PAD_STATE, "D-pad taunts", function(ctx)
-    local user, state = ctx:r(3) & MASK, ctx:r(4) & MASK
-    ctx:call_original()
-    if user ~= 0 or state == 0 then return end
-    local buttons = read_u16(state + 4)
-    local pressed = buttons & ~taunt.previous
-    taunt.previous = buttons
-    if pressed == 0 or not F.enabled then return end
-    local mode = F.items.dpad_taunts.v
-    if mode < 2 or mode > 3 then return end
-    if (pressed & PAD_LEFT) ~= 0 then taunt.want = 2
-    elseif (pressed & PAD_RIGHT) ~= 0 then taunt.want = 3
-    elseif (pressed & PAD_UP) ~= 0 and mode >= 3 then taunt.want = 1 end
-  end)
-
   hook(CAMERA_UPDATE, "first person field of view and shoulder camera", function(ctx)
     -- (the shoulder camera's last move off again, so the game eases from its own place)
     if shoulder_last and read_u32(G.CAMERA) == 0 and not FREECAM.on and not FREECAM.orbiting then
@@ -894,18 +857,6 @@ function E.install(menu)
 end
 
 -- ================================================================ after the update
-local function taunt_now(ctx, p)
-  local which = taunt.want
-  taunt.want = nil
-  if not which or F.items.dpad_taunts.v < 2 or p == 0 or not G.playing(p) then return end
-  if MENU and MENU.is_open() then return end
-  -- Weapon switch keeps D-pad left and right for weapons.
-  if which ~= 1 and F.on("weapon_switch") and F.items.weapon_dpad.v == 1 then return end
-  if read_u32(p + G.P.STATE) == 23 or s32(read_u32(p + 1956)) ~= -1 then return end
-  local ok = G.call(ctx, G.ACTION_PLAY, { p, TAUNT_ACTION + which, 0, 1, 0, 0, 0, MASK }, { 0.0, 1.0, -1.0 })
-  log(string.format("taunt %d -> %s", which, (ok & 0xFF) ~= 0 and "played" or "refused"))
-end
-
 local function rain_now(ctx, p)
   if not on("money_rain") or p == 0 or not G.playing(p) or mp() then rain.last = nil return end
   local x, y, z = G.vec(p + G.P.POS)
@@ -952,7 +903,6 @@ function E.after(ctx)
   first_person_row()
   local p = G.player()
   if p == 0 then stores.player = 0 end   -- a load in between: 24/7 stores go on again after it
-  taunt_now(ctx, p)
   rain_now(ctx, p)
   rewards_now(ctx)
   store_discount()

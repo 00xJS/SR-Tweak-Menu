@@ -2,21 +2,10 @@
 -- Private render-only banks: no pack overrides, save fields or rig replacement.
 local G=require('game')
 local C=require('body_gender_data')
--- Flat Top B's files hold the SR2 Medium Parted hair (patch.lua, sr2_hair):
--- its gender target was made for the stock mesh's 260 vertices, not this one.
-if wml.setting('sr2_hair',true) then C.meshes['htop_flattopb']=nil;C.fixed['htop_flattopb']=true end
 local R=require('juiced_runtime')
 local B={value=0,banks={},enabled=function() return false end,inputs=function() return 0,0 end}
 B.ADDR={alloc=0x8271B570,register=0x8222CB70,registry=0x82C3BE00,free=0x8370DB94}
 local r32,r8,w32=wml.read_u32,wml.read_u8,wml.write_u32
-local file_name=wml.mod_folder..'/body_gender.txt'
-do
- local file=io.open(file_name,'rb')
- if file then
-  local value=tonumber(file:read(32));file:close()
-  if value and value==value then B.value=math.floor(math.max(-50,math.min(50,value))+.5) end
- end
-end
 local crc_table={}
 for i=0,255 do local v=i;for _=1,8 do v=(v>>1)~((v&1)~=0 and 0xEDB88320 or 0) end;crc_table[i]=v end
 local function crc(s)
@@ -28,6 +17,9 @@ function B.name(s)
  if not s then return nil end
  s=(s:lower():match('[^/\\]+$') or s):gsub('%.cmesh_xbox2$',''):gsub('%.cmesh_pc$',''):gsub('%.cmeshx$','')
  if not C.meshes[s] and not C.fixed[s] then s=s:gsub('_pc$','') end
+ -- These attachments use the exact vertex order of their native donor.
+ if s=='htop_sr2fade' then return 'htop_shortclippered' end
+ if s:match('^heyeb_sr2_%d%d$') then return 'heyeb_a' end
  return s
 end
 local function playing(p)
@@ -129,8 +121,6 @@ function B.set(ctx,p,value)
   B.session={player=p,handle=r32(p+68)}
  else B.disarm() end
  B.value=value;B.error=nil;B.failed={}
- local file=io.open(file_name,'wb')
- if file then file:write(tostring(value),'\n');file:close() end
  return true
 end
 function B.update(ctx,p)
@@ -176,6 +166,7 @@ function B.update(ctx,p)
   local ok,why=load_step(ctx,missing)
   if not ok then B.error=why;B.failed=B.failed or {};B.failed[missing]=why;wml.log(why) end
  end
+ if B.ready~=B.said_ready then B.said_ready=B.ready;wml.log('body type: '..(B.ready and 'shaped' or 'waiting on its bank')) end
  local fat,muscle=B.inputs(p);fat=math.max(0,math.min(1,fat or 0));muscle=math.max(0,math.min(1,muscle or 0))
  B.weights={(1-fat)*(1-muscle),fat*(1-muscle),(1-fat)*muscle,fat*muscle}
 end

@@ -1,0 +1,18 @@
+return {
+ ["0"]={name="glyph_0",width=20,height=35},
+ ["1"]={name="glyph_1",width=14,height=35},
+ ["2"]={name="glyph_2",width=20,height=35},
+ ["3"]={name="glyph_3",width=20,height=35},
+ ["4"]={name="glyph_4",width=20,height=35},
+ ["5"]={name="glyph_5",width=20,height=35},
+ ["6"]={name="glyph_6",width=20,height=35},
+ ["7"]={name="glyph_7",width=16,height=35},
+ ["8"]={name="glyph_8",width=20,height=35},
+ ["9"]={name="glyph_9",width=20,height=35},
+ ["R"]={name="glyph_R",width=20,height=35},
+ ["$"]={name="glyph_$",width=17,height=35},
+ [","]={name="glyph_,",width=10,height=35},
+ ["."]={name="glyph_.",width=10,height=35},
+ ["+"]={name="glyph_+",width=36,height=35},
+ ["-"]={name="glyph_-",width=10,height=35},
+}

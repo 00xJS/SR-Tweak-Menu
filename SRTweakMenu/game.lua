@@ -234,6 +234,7 @@ G.CUSTOM_STATE     = 297         -- human+756 while a custom animation plays
 G.ANIM_SET_FIND   = 0x82229278   -- (name) -> set entry, 0 if unknown (names compare without case)
 G.ANIM_SETS       = 0x82C06D58
 G.ANIM_LOOKUP     = 0x82226DA8   -- (set entry, group, state) -> animation, or -1
+G.ANIM_ENTRIES    = 0x82B8DBD8   -- 48-byte animation rows (index from ANIM_LOOKUP): +40 prop count, +44 prop rows (16 bytes: start, end, left hand, item)
 G.ANIM_GROUPS     = 0x82BC5BD8   -- 22 groups of 2608 bytes: +0 parent group*, +4 u8 count per state, +872 u16 first per state
 G.ANIM_GROUP_SIZE = 2608
 G.ANIM_POOL_SET   = 0x82BBDBD8   -- u32 set index per pool slot
@@ -386,6 +387,17 @@ G.FOLLOWER_SLOTS, G.FOLLOWER_SLOT_SIZE, G.FOLLOWER_COUNT = 0x83018D18, 888, 0x83
 -- (red dot). Dot pictures at 0x83027258: +8 blue (cars), +12 red, +16 purple.
 G.DOT_GANG, G.DOT_SAINT = 0x822E8BF0, 0x822E8C78
 G.DOT_IMAGES = 0x83027258
+-- The people pass itself, (view*): the first 8 bytes of view go to each dot routine as its r4.
+G.DOT_PEOPLE = 0x822E8D00
+-- An enemy's dot pulsing when they shoot: 50 of (person, f32 1 counting down to 0) at
+-- G.RADAR_PULSES, put there as they fire (0x82470A50) and drawn growing and fading by
+-- G.DOT_PULSE (pos*, slot, 0, view*, f1 alpha, f2 size) with the picture in slot 3 (+12).
+G.RADAR_PULSES, G.DOT_PULSE = 0x830234A8, 0x822EEBA0
+-- The game's line of sight between two handles (los_check_do): ask, then the answer
+-- (0 not asked, 1 waiting, 2 clear, 3 blocked).
+G.LOS_STATE, G.LOS_ASK = 0x820EBB48, 0x820EB728
+-- The HUD's drawing context; G.DRAW_COLOR keeps its colour there as floats 0 to 1 (+52 r, +56 g, +60 b, +64 a).
+G.DRAW_CONTEXT = 0x8263D818
 -- Followers on the minimap (0x822E8FE8): each a white arrow (map_blip,
 -- handle at 0x83023684) tinted by 0x8213D988(f1 r, f2 g, f3 b, f4 a) with
 -- (160, 0, 255) - Saints purple - and drawn by 0x8227E720(handle, f1 x,
@@ -455,12 +467,9 @@ G.VAR = {
 local read_u8, read_u16, read_u32, read_f32 = wml.read_u8, wml.read_u16, wml.read_u32, wml.read_f32
 local write_u8, write_u16, write_u32, write_f32 = wml.write_u8, wml.write_u16, wml.write_u32, wml.write_f32
 
-function G.pointer_ok(v) return v >= 0x10000 and v < 0xC0000000 end
--- An address the game itself handed over (an entry of its own tables, a
--- buffer it just allocated). Those can sit in the physical-memory views at
--- 0xC0000000 and up, where some builds put textures and GPU buffers, so
--- only the null page and the top (0, -1) count as missing.
+-- Texture packs and GPU buffers can use the physical memory views above 0xC0000000.
 function G.addr_ok(v) return v >= 0x10000 and v < 0xFFFF0000 end
+function G.pointer_ok(v) return v >= 0x10000 and v < 0xC0000000 end
 function G.vec(a) return read_f32(a), read_f32(a + 4), read_f32(a + 8) end
 
 function G.set_bits(addr, mask, on)
@@ -638,12 +647,8 @@ end
 -- and the error reporter looks up _ALERT, which the game never defines, so
 -- the first thing run is a definition of _ALERT: without it a bad string
 -- could take the interpreter down. Code that yields (delay, teleport with
--- a chunk name) must be wrapped in a global and started with thread_new.
---
--- The game publishes its Lua state before the world is up, so scripts asked
--- for before then (the saved voice, shops open at night) are held and run by
--- G.release_scripts once the world is ready. That moment is also published
--- for other mods (snapshot.lua, docs/snapshot-handshake.md).
+-- a chunk name) cannot be run from here. Not with
+-- thread_new either: called from this state it closes the game. Time such things from the mod.
 local alert_defined = false
 local held = {}
 G.scripts_ready = false
@@ -662,10 +667,11 @@ function G.release_scripts(ctx)
   while #held > 0 do G.script(ctx, table.remove(held, 1)) end
   return true
 end
-function G.script(ctx, code)
+function G.script(ctx, code, immediate)
   local L = read_u32(G.LUA_STATE)
   if L == 0 then return false end
   if not G.scripts_ready then
+    if immediate then return false end
     if #held < 64 then held[#held + 1] = code
     else wml.log("script dropped (64 already waiting for the world): " .. code:sub(1, 80)) end
     return true

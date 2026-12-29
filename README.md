@@ -189,6 +189,17 @@ mode is on.
 Cheats start off; a few quality-of-life rows start on (crouch while moving, field of view x1.2, the driving camera), as `mod.ini` sets. **Settings > Save tweaks for next time** makes the menu start the way you've set it. Every menu row has a help line. See
 `SRTweakMenu/CHANGELOG.md` for what changed.
 
+### itsMJQ's 2.6.201 additions
+- **Saints Row: The Inner Circle:** calls, texts, jobs, rescues and talks at the church with Gat, Aisha, Julius, Dex,
+  Troy and Lin
+- **Saints Row: The Hard Way:** Limited Weapons & Cash Storage, Locked Cars, No Witnesses
+- **HUD and map:** more HUD styles, 4K map, GPS route
+- **Driving and Bullet Time:** cruise control, a new Bullet Time look and handling
+- **Updates:** a What's New page after an update, also under Settings > Updates
+
+Some of them need files that are not in this repository (game sounds, Saints Row 2 styles, HUD pictures, the 4K map). The full list of changes
+is in [CHANGELOG-itsMJQ.md](SRTweakMenu/CHANGELOG-itsMJQ.md).
+
 ## Settings
 
 Every number is in `SRTweakMenu/mod.ini`, and the add-ons' own settings

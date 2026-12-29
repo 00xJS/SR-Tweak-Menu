@@ -18,6 +18,7 @@ local write_u8, write_u16, write_u32, write_f32 = wml.write_u8, wml.write_u16, w
 local S = wml.setting
 
 local J = {}
+local CRUISE = require("cruise")
 local F   -- the features table, from setup
 
 local function on(id) return F.enabled and F.items[id].v end
@@ -403,21 +404,20 @@ local LEGAL_TICK, STARTUP_DONE, LEGAL_DONE = 0x821FF480, 0x8370DA94, 0x8370DA95
 -- load list (newest first): count, 312-byte entries, +308 / +309 corrupt
 -- flags; its input handler 0x822BCDD8 does, on A: the row, a "loading"
 -- flag, the load 0x822BF470(1) (nonzero = done), then 0x82284600 leaves.
-local MAIN_MENU_UPDATE, MAIN_MENU_SCREEN = 0x822861F0, 0x82FFB6C0
+local MAIN_MENU_UPDATE = 0x822861F0
 local MENU_DIALOGS = { 0x839E0FB0, 0x82FFE434, 0x82FFE43C }
 local SAVE_CONTEXT, LOAD_STEP, LOAD_STEP_BEFORE, FRONT_END_SCREEN, LOAD_SCREEN = 0x827AF780, 0x8300FD40, 0x8300FD3C, 0x8370DDB0, 44
 local LIST_INPUT, SAVE_COUNT, SAVES, MAX_SAVES = 0x822BCDD8, 0x8370E1DC, 0x8300FFD0, 24
+local FRONT_END_PAGE = 0x8370DDAC
 local PICKED, LOADING, LOAD_SAVE, LEAVE_FRONT_END = 0x8300FD38, 0x8370DDA0, 0x822BF470, 0x82284600
 local CHOOSE_DEVICE = 0x823493F8   -- (0): the device selector, as the load screen opens it
 local MIN_WAIT, DEVICE_WAIT, GIVE_UP, TRIGGER_PRESSED = 0.3, 1.0, 15, 128
 -- phase 0 waiting for the main menu, 1 on the load screen, 2 done
 local ls = { phase = 0, since = nil, asked_device = false, cancelled = false, pad_before = 0, triggers_before = false }
 
--- A file marks an automatic load in progress: if the game never got into play
--- (a crash or hang on the way), the next launch stays on the menu.
-ls.pending = wml.mod_folder .. "/autoload.pending"
-function ls.mark_load(pick)
-  local f = io.open(ls.pending, "w")
+local pending = wml.mod_folder .. "/autoload.pending"
+local function mark_load(pick)
+  local f = io.open(pending, "w")
   if not f then return false end
   local ok = f:write(tostring(pick))
   return f:close() and ok
@@ -425,19 +425,25 @@ end
 
 -- 822BCDD8: only case 4 accepts a load. The first call tests the
 -- blocking dialog, the second is the native confirm-input gate.
-function ls.ready(ctx)
-  -- (no front-end screen check: this runs from the load list's own input,
-  -- and 0x8370DDB0 reads 0 there on Saints Reborn, not 44)
-  if game_state() ~= STATE_FRONT_END
-      or read_u32(LOAD_STEP) ~= 4 or read_u32(SAVE_CONTEXT) ~= 0
-      or read_u32(DEVICE) == 0xFFFFFFFF or read_u8(LOADING) ~= 0 then return false end
-  return (G.call(ctx, 0x8229B898, { 0x8281E1B0 }) & 255) == 0
-     and (G.call(ctx, 0x82288750) & 255) ~= 0
+local function ready(ctx)
+  -- The page asked for goes back to 0 once the load screen is up; the page shown stays. Waiting
+  -- for the first one alone never ended (every start from 2.6.140 to 2.6.178 timed out here).
+  local why = game_state() ~= STATE_FRONT_END and "not in the front end"
+    or read_u32(FRONT_END_SCREEN) ~= LOAD_SCREEN and read_u32(FRONT_END_PAGE) ~= LOAD_SCREEN and "another page is up"
+    or read_u32(LOAD_STEP) ~= 4 and "the list is at step " .. read_u32(LOAD_STEP)
+    or read_u32(SAVE_CONTEXT) ~= 0 and "the list is not for loading"
+    or read_u8(LOADING) ~= 0 and "a load is already running"
+    or (G.call(ctx, 0x8229B898, { 0x8281E1B0 }) & 255) ~= 0 and "a message is open"
+    or (G.call(ctx, 0x82288750) & 255) == 0 and "the page is still moving" or nil
+  ls.why = why
+  return why == nil
 end
 
 local function main_menu_idle()
   if game_state() ~= STATE_FRONT_END or read_u32(G.FRONT_END) ~= 0xFFFFFFFF then return false end
-  if read_u32(G.MENU_A) ~= MAIN_MENU_SCREEN or read_u8(USER) == 0xFF then return false end
+  -- MENU_A is the first row of the list shown, so its address changes with the rows. Asked from the
+  -- main menu's own update only, which is enough to know which page it is.
+  if read_u32(G.MENU_A) == 0 or read_u8(USER) == 0xFF then return false end
   for _, d in ipairs(MENU_DIALOGS) do
     if read_u32(d) ~= 0 then return false end
   end
@@ -453,7 +459,12 @@ local function newest_save()
   return nil
 end
 
-local function install_startup(skip_intro, load_last)
+-- The Continue row itself is main_continue.lua.
+local install_startup
+do -- (its own block: this file is close to Lua's 200 locals)
+local LIST_DONE, MAIN_MENU_BUILT, CONFIRM_OPEN, CONFIRM = 0x8228CAD8, 0x822861B8, 0x82288750, 0x8216FCA0
+local ROW = require("main_continue")
+function install_startup(skip_intro, load_last, continue_row)
   if skip_intro then
     hook(LOGO_START, "skip intro (logos)", function(ctx)
       ctx:call_original()
@@ -465,14 +476,15 @@ local function install_startup(skip_intro, load_last)
       ctx:call_original()
     end)
   end
-  if not load_last then return end
-  local prior = io.open(ls.pending, "r")
+  ls.phase = load_last and 0 or 2
+  local prior = load_last and io.open(pending, "r")
   if prior then
     prior:close()
-    os.remove(ls.pending)
+    os.remove(pending)
     wml.log("juiced: previous automatic load interrupted; manual load this launch")
-    return
+    ls.phase = 2
   end
+  if ls.phase == 2 and not continue_row then return end
   local cancel_key = key_setting("load_cancel_key", "SHIFT")
 
   -- While the main menu waits, any key, mouse button, pad button or
@@ -495,7 +507,32 @@ local function install_startup(skip_intro, load_last)
     end
   end)
 
+  if continue_row then
+    hook(LIST_DONE, "continue (main menu row)", function(ctx)
+      local mine = ctx:lr() == MAIN_MENU_BUILT
+      if mine then ROW.add(ctx) end
+      ctx:call_original()
+      if mine then ROW.to_top(ctx) end
+    end)
+  end
+
   hook(MAIN_MENU_UPDATE, "load last save (main menu)", function(ctx)
+    -- Back on the main menu: the player left the load screen.
+    if ls.phase == 1 and now() - ls.since > 1 and main_menu_idle() then ls.phase = 2 end
+    if continue_row and ROW.on() and ROW.pressed(ctx) and not (ls.phase ~= 1 and main_menu_idle()) then
+      wml.log(string.format("juiced: continue is not free (phase %d, state %d, page %08X, user %d)", ls.phase, game_state(), read_u32(G.MENU_A), read_u8(USER)))
+    end
+    if continue_row and ls.phase ~= 1 and main_menu_idle() and ROW.on() then
+      if (G.call(ctx, CONFIRM_OPEN) & 255) ~= 0 and ROW.pressed(ctx) then
+        ROW.update(ctx)
+        write_u32(SAVE_CONTEXT, 0); write_u32(LOAD_STEP_BEFORE, 4)
+        write_u32(LOAD_STEP, 4); write_u32(FRONT_END_SCREEN, LOAD_SCREEN)
+        ls.phase, ls.since, ls.asked_device, ls.candidate = 1, now(), false, nil
+        wml.log("juiced: continue, opening the load screen")
+        ctx:set_r(3, 1)
+        return
+      end
+    end
     if ls.phase == 0 then
       if ls.cancelled then
         ls.phase = 2
@@ -510,7 +547,7 @@ local function install_startup(skip_intro, load_last)
           write_u32(SAVE_CONTEXT, 0); write_u32(LOAD_STEP_BEFORE, 4)
           write_u32(LOAD_STEP, 4); write_u32(FRONT_END_SCREEN, LOAD_SCREEN)
           ls.phase, ls.since = 1, now()
-          log("juiced: load last save opening the load screen")
+          wml.log("juiced: load last save opening the load screen")
           ctx:set_r(3, 1)
           return
         end
@@ -518,32 +555,36 @@ local function install_startup(skip_intro, load_last)
         ls.since = nil
       end
     end
-    ctx:call_original()
+    ROW.update(ctx)
   end)
 
   hook(LIST_INPUT, "load last save (load list)", function(ctx)
+    if read_u32(LOAD_STEP) == 4 and read_u32(SAVE_CONTEXT) == 0 then
+      if newest_save() then ROW.note_saves(true) elseif ls.phase == 1 and now() - ls.since > 5 then ROW.note_saves(false) end
+    end
     if ls.phase == 1 then
       if now() - ls.since > GIVE_UP then
         ls.phase = 2
-        log("juiced: load last save timed out, leaving it to the player")
+        wml.log(string.format("juiced: automatic load timed out (%s; saves %d, device %08X, page %d / %d); leaving control to player",
+          ls.why or "no usable save in the list", read_u32(SAVE_COUNT), read_u32(DEVICE), read_u32(FRONT_END_PAGE), read_u32(FRONT_END_SCREEN)))
         return ctx:call_original()
       end
       local pick = newest_save()
-      if not pick or not ls.ready(ctx) then
+      if not pick or not ready(ctx) then
         ls.candidate = nil
         return ctx:call_original()
       end
-      -- (the same newest save on two checks in a row before loading it)
       local candidate = tostring(pick) .. "/" .. read_u32(SAVE_COUNT)
       if ls.candidate ~= candidate then
         ls.candidate = candidate
         return ctx:call_original()
       end
       ls.phase = 2 -- disarm before entering the game, including nested input
-      if not ls.mark_load(pick) then
-        log("juiced: cannot record the automatic load, leaving it to the player")
+      if not mark_load(pick) then
+        wml.log("juiced: cannot record automatic load; leaving control to player")
         return ctx:call_original()
       end
+      wml.log("juiced: automatic load starting, row " .. pick)
       do
         local args = {}
         for i = 3, 10 do args[i] = ctx:r(i) end
@@ -552,18 +593,20 @@ local function install_startup(skip_intro, load_last)
         ctx:call(LOAD_SAVE)
         if (ctx:r(3) & 0xFF) ~= 0 then
           ls.monitor = true
-          log("juiced: loading save " .. pick)
+          wml.log("juiced: automatic load accepted, row " .. pick)
           ctx:call(LEAVE_FRONT_END)
           return
         end
-        os.remove(ls.pending)
-        log("juiced: the load failed, leaving it to the player")
+        os.remove(pending)
+        wml.log("juiced: the load failed, leaving it to the player")
         write_u8(LOADING, 0)
         for i = 3, 10 do ctx:set_r(i, args[i]) end
+
       end
     end
     ctx:call_original()
   end)
+end
 end
 
 -- The load screen starts with no storage device until one is chosen.
@@ -642,10 +685,9 @@ function J.setup(features)
   local reload_key = key_setting("car_reload_key", "R")
   local save_key = key_setting("quick_save_key", "F12")
   J.reload_key, J.save_key = reload_key, save_key
-  F.save_now = J.save_now   -- (start-up rows made in features.lua, like Nitrous in every vehicle)
 
   F.add_rows("Player", nil, {
-    { id = "qol_player", label = "Quality of life", kind = "header" },
+    { id = "qol_player", label = "Quality of Life", kind = "header" },
     { id = "crouch_moving", label = "Crouch while moving", kind = "toggle", needs = "none", v = S("crouch_while_moving", true),
       help = "Crouch while walking or running, on the keyboard too. (Not straight out of a sprint.)",
       update = function() keep(CROUCH_CLICK_SENSITIVITY, CROUCH_ANY_SPEED) end,
@@ -669,12 +711,12 @@ function J.setup(features)
         write_f32(HOLD_TIME_STOPPED, back(F.items.car_cam_reset_stopped))
         free.on = false
       end },
-    { id = "car_cam_reset", label = "Camera resets after", kind = "value", needs = "none", default = 3.0, min = 0.5, max = HOLD_ALWAYS,
+    { id = "car_cam_reset", label = "Camera Resets After", kind = "value", needs = "none", default = 3.0, min = 0.5, max = HOLD_ALWAYS,
       step = 0.5, fmt = fmthold, v = S("car_camera_reset_after", HOLD_ALWAYS),
       help = "How long after you stop moving it before the camera follows the car again. Always: never, fully free (game: 3 s).",
       update = function(ctx, p, v, it) if not on("car_free_cam") then keep(HOLD_TIME, hold_seconds(it.v)) end end,
       off = function(ctx, p, v, it) if not on("car_free_cam") then write_f32(HOLD_TIME, it.default) end end },
-    { id = "car_cam_reset_stopped", label = "Camera resets after, stopped", kind = "value", needs = "none", default = 0.5, min = 0.5,
+    { id = "car_cam_reset_stopped", label = "Camera Resets After, Stopped", kind = "value", needs = "none", default = 0.5, min = 0.5,
       max = HOLD_ALWAYS, step = 0.5, fmt = fmthold, v = S("car_camera_reset_after_stopped", HOLD_ALWAYS),
       help = "The same while the car stands still (game: 0.5 s).",
       update = function(ctx, p, v, it) if not on("car_free_cam") then keep(HOLD_TIME_STOPPED, hold_seconds(it.v)) end end,
@@ -689,19 +731,22 @@ function J.setup(features)
     { id = "car_cam_nose", label = "Camera follows the nose", kind = "toggle", needs = "none", v = S("car_camera_follows_nose", false),
       change = rival_change, keep_saved = true,
       help = "The camera stays behind the car in a handbrake slide instead of swinging towards the slide. Not with the free camera." },
-    { id = "driveby_cam", label = "Free drive-by camera", kind = "toggle", needs = "none", v = S("drive_by_free_camera", false),
+    { id = "driveby_cam", label = "Free Drive-by Camera", kind = "toggle", needs = "none", v = S("drive_by_free_camera", false),
       change = rival_change, keep_saved = true,
       help = "During a drive-by the camera stays where you aim instead of swinging back behind the car. Not with the free camera." },
     { id = "no_entry_swing", label = "No camera swing getting in", kind = "toggle", needs = "none", v = S("no_car_entry_swing", false),
       help = "The camera doesn't swing round behind you as you get into a car.",
       update = function() if read_u8(ENTER_SWING) ~= 0 then write_u8(ENTER_SWING, 0) end end,
       off = function() write_u8(ENTER_SWING, 1) end },
-    { id = "speed_fov", label = "Field of view at top speed", kind = "value", needs = "none", default = 90, min = 60, max = 130, step = 5,
+    { id = "speed_fov", label = "Field of View at Top Speed", kind = "value", needs = "none", default = 90, min = 60, max = 130, step = 5,
       fmt = fmtdeg, v = S("vehicle_speed_fov", 90),
       help = "How wide the driving camera gets at top speed (game: 90).",
       update = function(ctx, p, v, it) keep(SPEED_FOV, it.v) end,
       off = function(ctx, p, v, it) write_f32(SPEED_FOV, it.default) end },
     { id = "qol_driving", label = "Driving", kind = "header" },
+    { id = "cruise", label = "Cruise Control", kind = "toggle", needs = "none", v = S("cruise_control", true),
+      help = "Tap LB or C while driving to lock your speed, as in Saints Row 2. Tap again, brake or pull the handbrake to end it. Holding still looks to the side.",
+      off = function() CRUISE.stop() end },
     { id = "brake_lights", label = "Brake lights when stopped", kind = "toggle", needs = "none", v = S("brake_lights_when_stopped", false),
       help = "Brake lights come on when a car waits with its engine running. Every car on the road." },
     { id = "car_reload", label = "Reload in cars (" .. (reload_key ~= "" and reload_key or "no key") .. ")", kind = "toggle", needs = "none",
@@ -710,16 +755,16 @@ function J.setup(features)
   })
 
   F.add_rows("Visual", nil, {
-    { id = "qol_visual", label = "Quality of life", kind = "header" },
-    { id = "fov", label = "Field of view", kind = "value", needs = "none", default = 1.0, min = 0.5, max = 2.0, step = 0.05,
+    { id = "qol_visual", label = "Quality of Life", kind = "header" },
+    { id = "fov", label = "Field of View", kind = "value", needs = "none", default = 1.0, min = 0.5, max = 2.0, step = 0.05,
       fmt = fmtx, v = S("fov_multiplier", 1.2),
       help = "Widens the normal camera, on foot and driving. Cutscenes and scopes keep the game's own.",
       off = function() blend = 0.0 end },
-    { id = "no_fog", label = "No fog", kind = "toggle", needs = "none", v = S("no_fog", false),
+    { id = "no_fog", label = "No Fog", kind = "toggle", needs = "none", v = S("no_fog", false),
       help = "Clears the distance haze over the city. It also shows where the world ends.",
       update = function() if read_u8(FOG) ~= 0 then write_u8(FOG, 0) end end,
       off = function() write_u8(FOG, 1) end },
-    { id = "map_arrow", label = "Map arrow shows where you face", kind = "toggle", needs = "none", v = S("map_arrow_follows_player", false),
+    { id = "map_arrow", label = "Rotating Player Icon", kind = "toggle", needs = "none", v = S("map_arrow_follows_player", false),
       help = "On the turning minimap and the pause map, the arrow points the way you face, not the camera." },
   })
 
@@ -728,41 +773,32 @@ function J.setup(features)
     return it.label .. (it.v and " on" or " off") .. " from the next start"
   end
   F.add_rows("Settings", "status", {
-    { id = "save_tweaks", label = "Save tweaks for next time", kind = "action", needs = "none",
+    { id = "save_tweaks", label = "Remember Tweaks For Next Time", kind = "action", needs = "none",
       help = "Every tweak starts the way it is now, the next time the game starts.",
       run = function() return J.save_all() end },
-    { id = "forget_tweaks", label = "Forget saved tweaks", kind = "action", needs = "none",
+    { id = "forget_tweaks", label = "Forget Saved Tweaks", kind = "action", needs = "none",
       help = "From the next start, every tweak starts the way mod.ini sets it.",
       run = function() return J.forget_saved() end },
     { id = "qol_startup", label = "Start-up and saving", kind = "header" },
     { id = "skip_intro", label = "Skip intro", kind = "toggle", needs = "none", v = S("skip_intro", false), saved_now = true,
       help = "No logo movies, and the legal screen only while the game loads. From the next start.",
       change = startup_change },
-    { id = "load_last_save", label = "Load last save", kind = "toggle", needs = "none", v = S("load_last_save", false), saved_now = true,
+    { id = "main_continue", label = "Continue on the Main Menu", kind = "toggle", needs = "none", v = S("main_menu_continue", true), saved_now = true,
+      help = "Continue, the first row, loads your newest save, as in Saints Row 2. From the next start.",
+      change = startup_change },
+    { id = "load_last_save", label = "Load Last Save", kind = "toggle", needs = "none", v = S("load_last_save", false), saved_now = true,
       help = "The main menu loads your newest save after a few seconds; any key or button stays on the menu. From the next start.",
       change = startup_change },
-    { id = "load_wait", label = "Load last save after", kind = "value", needs = "none", default = 3, min = 0.5, max = 10, step = 0.5,
+    { id = "load_wait", label = "Load Last Save After", kind = "value", needs = "none", default = 3, min = 0.5, max = 10, step = 0.5,
       fmt = fmts, v = S("load_last_save_wait", 3), saved_now = true,
       help = "How long the main menu waits before loading.",
       change = function(ctx, p, v, it) J.save_now(it) end },
-    -- Clothing mods (patch.lua, by itsMJQ): put into the game's files while it
-    -- starts, so they're start-up rows like Skip intro. Placed in Customize.
-    { id = "playa_choice", label = "Playa Choice clothing", kind = "toggle", needs = "none", v = S("playa_choice", false), saved_now = true,
-      help = "CommyGT's Playa Choice, its clothing only: necklace fixes, cropped and untucked undershirts, the Parted Afro, the Light Silver Braided Belt, the Cross Pendant and MP chains, and every unlockable in the stores. Prices and respect stay the game's. From the next start.",
-      change = startup_change },
-    { id = "work_boots", label = "Work boots", kind = "choice", needs = "none", options = { "Off", "Own shoe", "Replace Hiking Boots" },
-      v = ({ off = 1, duplicate = 2, replace = 3 })[tostring(S("work_boots", "off")):lower()] or 1, saved_now = true,
-      help = "The Timberland boots mod as Ultor Unlimited Work Boots: a shoe of their own beside the Hiking Boots, or the Hiking Boots look like them. From the next start.",
-      change = function(ctx, p, v, it) J.save_now(it); return "Work boots: " .. it.options[it.v] .. " from the next start" end },
-    { id = "sr2_hair", label = "Saints Row 2 hair", kind = "toggle", needs = "none", v = S("sr2_hair", false), saved_now = true,
-      help = "Medium Parted 02 from Saints Row 2, in place of Flat Top, Lightning (that hairstyle's files and name). From the next start.",
-      change = startup_change },
-    { id = "quick_save", label = "Quick save (" .. (save_key ~= "" and save_key or "no key") .. ")", kind = "toggle", needs = "none",
+    { id = "quick_save", label = "Quick Save (" .. (save_key ~= "" and save_key or "no key") .. ")", kind = "toggle", needs = "none",
       v = S("quick_save", false),
       help = "Press " .. (save_key ~= "" and save_key or "the quick_save_key in mod.ini") .. " to save while free-roaming. Keeps only your newest quick save." },
     { id = "cutscene_pause", label = "Pause cutscenes", kind = "toggle", needs = "none", v = S("cutscene_pause", false),
       help = "Back (Tab) pauses a cutscene, sound included; again carries on." },
-    { id = "no_tutorials", label = "No tutorial popups", kind = "toggle", needs = "none", v = S("no_tutorials", false),
+    { id = "no_tutorials", label = "No Tutorial Popups", kind = "toggle", needs = "none", v = S("no_tutorials", false),
       help = "No \"Press X to ...\" popups.",
       update = function() if read_u8(TUTORIAL_DISABLE) ~= 1 then write_u8(TUTORIAL_DISABLE, 1) end end,
       off = function() write_u8(TUTORIAL_DISABLE, 0) end },
@@ -770,26 +806,18 @@ function J.setup(features)
 end
 
 -- ================================================================ saved tweaks
--- "Save tweaks for next time" writes every setting to saved_tweaks.ini: each
--- switch and slider, and the choices that stay set (weather, filter, aim
--- style ...) - the rows Show active tweaks counts. It's read back while the
--- mod starts. Most rows work from their value alone; the ones whose change
--- does the work (the weather, Hide HUD, the filter ...) have it run once
--- you're playing. Not saved: live readouts (notoriety, the time of day, the
--- aim add-ons' own numbers), rows kept elsewhere (movement, menu look, first
--- person), pickers (spawn this, give that) and the free camera.
+-- "Save tweaks for next time" writes every row that can start from a saved
+-- value to saved_tweaks.ini; it's read back while the mod starts. A row
+-- can when its value alone does the work: toggles and sliders the update
+-- loop applies (update, flag bits, a byte or float) or that hooks and
+-- other code read (no `change` of their own), and rows marked saved_now.
+-- One-shot rows (notoriety) and rows that act only when changed are left
+-- out: setting their value alone wouldn't do what the change did.
 local SAVED = wml.mod_folder .. "/saved_tweaks.ini"
 
 local function can_save(it)
-  if not it.id or it.nosave or it.live or it.retired or it.momentary then return false end
-  if it.kind == "toggle" or it.kind == "value" then return true end
-  if it.kind ~= "choice" and it.kind ~= "list" then return false end
-  return not it.id:find("^move_part_") and require("defaults").game_default(it) ~= nil
-end
-
--- Rows the update loop, hooks and other code read: their value is enough.
-local function works_alone(it)
-  if it.kind == "list" and it.run then return false end
+  if not it.id or it.nosave or it.oneshot then return false end
+  if it.kind ~= "toggle" and it.kind ~= "value" then return false end
   if it.saved_now or it.keep_saved or it.id == "master" or not it.change then return true end
   return (it.update or it.pbits or it.p212 or it.vbits_a or it.vbits_b or it.byte or it.bits or it.float) ~= nil
 end
@@ -819,30 +847,9 @@ local function write_saved(saved)
   return true
 end
 
--- Choices are saved by name, so a list that gains an entry keeps its pick.
-local function option_names(it)
-  if it.kind == "choice" then return it.options end
-  local names = {}
-  for i, e in ipairs(it.items) do names[i] = e[2] end
-  return names
-end
-
 local function value_text(it)
   if it.kind == "toggle" then return tostring(it.v) end
-  if it.kind == "choice" or it.kind == "list" then return tostring(option_names(it)[it.v] or it.v) end
   return string.format("%.4g", it.v)
-end
-
-local function value_of(it, text)
-  if it.kind == "toggle" then return text == "true" end
-  if it.kind == "choice" or it.kind == "list" then
-    local names = option_names(it)
-    for i, name in ipairs(names) do if tostring(name) == text then return i end end
-    local i = math.tointeger(tonumber(text))
-    return (i and i >= 1 and i <= #names) and i or nil
-  end
-  local v = tonumber(text)
-  return v and math.max(it.min, math.min(it.max, v))
 end
 
 function J.save_all()
@@ -872,17 +879,17 @@ function J.forget_saved()
 end
 
 -- Puts saved values on the rows; called once at start, before J.install.
--- Rows whose change does the work wait in J.pending for apply_saved.
-J.pending = {}
 function J.load_saved()
   local saved, n = read_saved(), 0
   for id, text in pairs(saved) do
     local it = F.items[id]
-    local v = it and can_save(it) and value_of(it, text)
-    if v ~= nil and (v ~= false or it.kind == "toggle") then
-      it.v = v
-      if id == "master" then F.enabled = v end
-      if not works_alone(it) and v ~= require("defaults").game_default(it) then J.pending[#J.pending + 1] = it end
+    if it and can_save(it) then
+      if it.kind == "toggle" then it.v = text == "true"
+      else
+        local v = tonumber(text)
+        if v then it.v = math.max(it.min, math.min(it.max, v)) end
+      end
+      if id == "master" then F.enabled = it.v end
       n = n + 1
     end
   end
@@ -987,7 +994,44 @@ function J.install()
     if J.save_key ~= "" and wml.key_pressed(J.save_key) then qs.pressed = true end
   end)
 
-  install_startup(F.items.skip_intro.v, F.items.load_last_save.v)
+  -- Read the guest error string before the panic callback can stall.
+  -- Lua 5.0: top at +8, TValue size 8, string payload at +16.
+  local reports = 0
+  hook(0x824F8690, "script error diagnostics", function(ctx)
+    if reports < 3 then
+      reports = reports + 1
+      pcall(function()
+        local L = ctx:r(3) & 0xFFFFFFFF
+        local msg = ""
+        if G.pointer_ok(L) then
+          local top = read_u32(L + 8)
+          if G.pointer_ok(top) and read_u32(top - 8) == 4 then
+            local str = read_u32(top - 4)
+            if G.pointer_ok(str) then
+              for i = 16, 271 do
+                local ch = read_u8(str + i)
+                if ch == 0 then break end
+                msg = msg .. string.char(ch)
+              end
+            end
+          end
+        end
+        wml.log(string.format("guest Lua error caller=%08X state=%08X: %s", ctx:lr() & 0xFFFFFFFF, L, msg:gsub("%c", " ")))
+      end)
+    end
+    ctx:call_original()
+  end)
+  local cont = F.items.main_continue
+  install_startup(F.items.skip_intro.v, F.items.load_last_save.v, cont and cont.v)
+  CRUISE.setup({ hook = hook, pad = on_pad, now = now, key = key_setting("cruise_key", "C"),
+    on = function() return on("cruise") end,
+    quiet = function() return cs.paused or G.in_cutscene() or G.screen_up() or J.menu_open and J.menu_open() end })
+  -- V changes the view in a car; the pad button behind it is also the nitrous. Shift stays nitrous.
+  on_pad(function(state)
+    local p = G.player()
+    if p == 0 or read_u32(p + G.P.VEHICLE) == 0 or not wml.key_down("V") or wml.key_down("SHIFT") or wml.key_down(4) then return end
+    write_u16(state + 4, read_u16(state + 4) & ~0x0080 & 0xFFFF)
+  end)
 
   hook(PAD_STATE, "controller (cutscene pause, load cancel)", function(ctx)
     local user, state = ctx:r(3), ctx:r(4)
@@ -1002,40 +1046,22 @@ function J.before(ctx)
   cutscene_before(ctx)
 end
 
--- Saved rows whose change does the work (the weather, Hide HUD, the filter
--- ...): run once you've been playing a couple of seconds, as if picked.
-local settled = 0
-local function apply_saved(ctx)
-  if #J.pending == 0 or not F.enabled then return end
-  local p = G.player()
-  if p == 0 or not G.playing(p) or G.in_cutscene() or G.screen_up() then settled = 0 return end
-  settled = settled + 1
-  if settled < 100 then return end
-  local v = G.vehicle_object(p) or 0
-  for _, it in ipairs(J.pending) do
-    local ok, err = pcall(it.kind == "list" and it.run or it.change, ctx, p, v, it)
-    if not ok then wml.log("saved tweaks: " .. it.label .. " couldn't be put back: " .. tostring(err)) end
-  end
-  log("juiced: " .. #J.pending .. " saved tweaks put on in game")
-  J.pending = {}
-end
-
 -- After the game's update (and the menu's own rows).
 function J.after(ctx)
   if game_state() == STATE_LEGAL then return end
-  apply_saved(ctx)
   if J.old_juiced and G.player() ~= 0 then
     J.old_juiced = false
     G.hud("Untick the old SR Juiced mod in the mod loader: SR Tweak Menu has it built in")
   end
   startup_after(ctx)
+  CRUISE.after()
   if ls.monitor then
     if game_state() == STATE_GAME and G.player() ~= 0 and not G.in_front_end() and not G.screen_up() then
       ls.stable = (ls.stable or 0) + 1
       if ls.stable >= 120 then
         ls.monitor = false
-        os.remove(ls.pending)
-        log("juiced: automatic load reached play")
+        os.remove(pending)
+        wml.log("juiced: automatic load reached 120 gameplay updates")
       end
     else ls.stable = 0 end
   end

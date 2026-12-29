@@ -23,7 +23,7 @@ local F, forget_saved
 local CHOICE_DEFAULTS = {
   weather = 1, filter = 1, render_mode = 1, cam_mode = 1, aim_style = 1, aim_button = 1, precise_turning = 1,
   weapon_dpad = 1, weapon_tap = 1, punch_blast = 2, line_rate = 3, missing_moves = 1, loose_parts = 2, look_pose = 1,
-  sky_type = 1, work_boots = 1, plate_number = 1, plate_style = 1,
+  plate_number = 1, plate_style = 1,
 }
 -- Numbers that only say how much of something to do now, not a setting.
 local NOT_SETTINGS = { give_item_count = true, menu_background = true }
@@ -161,14 +161,14 @@ function D.setup(features, forget)
   status.run = nil
 
   F.add_rows("Settings", "forget_tweaks", {
-    { id = "restore_menu", label = "Restore menu defaults", kind = "page", needs = "none",
+    { id = "restore_menu", label = "Restore Menu Defaults", kind = "page", needs = "none",
       help = "Every row back to how the menu starts (mod.ini), and the saved tweaks forgotten.",
       open = confirm("Restore Menu Defaults", "Back to the menu's defaults, and forget saved tweaks?", function(ctx)
         local n = restore(ctx, "menu")
         local msg = forget_saved and forget_saved() or ""
         return string.format("%d setting%s back to the menu's defaults. %s", n, n == 1 and "" or "s", msg)
       end) },
-    { id = "restore_game", label = "Restore game defaults", kind = "page", needs = "none",
+    { id = "restore_game", label = "Restore Game Defaults", kind = "page", needs = "none",
       help = "Every switch off and every value the game's own: the game as it is without the menu.",
       open = confirm("Restore Game Defaults", "Everything back to the game's own?", back_to_game) },
   })

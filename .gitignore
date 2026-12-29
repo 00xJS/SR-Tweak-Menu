@@ -31,12 +31,9 @@ SRTweakMenu/saved_places.txt
 SRTweakMenu/custom_plate.txt
 # made from the game's HUD sheets: game data, never in the repository
 SRTweakMenu/hud_images.bin
-SRTweakMenu/hud_polish.bin
 # itsMJQ's converted game and mod assets the menu loads (body type, imported
 # faces, Saints Row 2 hair, Playa Choice, the work boots): game data, shipped
 # in the release zip only
-SRTweakMenu/body_gender/
-SRTweakMenu/juiced_runtime/
 SRTweakMenu/hair_port/
 SRTweakMenu/playa_choice/
 SRTweakMenu/work_boots/
@@ -56,3 +53,28 @@ SR - Mean Streets/
 
 # Fan builds dropped in for review (itsMJQ, Snapshot, Mean Streets): never commit
 Fan-Versions/
+# itsMJQ's own data the menu loads: allowed, unlike the game files above
+!SRTweakMenu/carfx.*_xbox2
+!SRTweakMenu/compacta.*_xbox2
+!SRTweakMenu/slim_jim_*_xbox2
+!SRTweakMenu/window_smash.anim_xbox2
+# copied or converted from the games or other people's mods: release zip only
+SRTweakMenu/e3_hud.bin
+SRTweakMenu/map_hud.bin
+SRTweakMenu/gta_sfx/
+SRTweakMenu/juiced/
+SRTweakMenu/map_4k/
+SRTweakMenu/medium_parted/
+SRTweakMenu/sr2_styles/
+SRTweakMenu/files/
+# written while you play
+SRTweakMenu/face_reactions.txt
+SRTweakMenu/gta6_hud.txt
+SRTweakMenu/loadout_*.txt
+SRTweakMenu/playa_profiles.txt
+SRTweakMenu/update_notices.txt
+SRTweakMenu/inner_*.txt
+SRTweakMenu/*_guard.txt
+SRTweakMenu/stash*.txt
+# Saints Row's own face mesh, for one test
+tools/facial_retarget_reference.lua

@@ -22,6 +22,8 @@
  *   +0x30 u32 addons     main.lua: bit0 Weapon switch on, bit1 menu open, bit2 free camera,
  *                        bit3 D-pad stays the game's, bit4 no tap switch, bit5 menu combo held
  *   +0x34 u32 'SRAD'     main.lua, once it writes +0x30 (weapon_switch.dll reads both)
+ *   +0x38 u32 pads       written here: bit0 a Sony controller is plugged in (every pad
+ *                        reaches the game as an Xbox pad, so Lua can't tell)
  *   +0x40 ..  text       UTF-8, up to 8 KB
  *
  * Build (the toolchain clang that comes with Saints Reborn):
@@ -30,6 +32,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <stdint.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 #include "wml.h"
@@ -63,10 +66,29 @@ static void announce(void) {
   api->write_u32(MAILBOX + 0x08, 1);
 }
 
+/* Is a Sony controller plugged in? Raw input lists every HID device by vendor. */
+static uint32_t sony_pad(void) {
+  RAWINPUTDEVICELIST list[64];
+  UINT count = 64;
+  UINT got = GetRawInputDeviceList(list, &count, sizeof list[0]);
+  if (got == (UINT)-1) return 0;
+  for (UINT i = 0; i < got; i++) {
+    RID_DEVICE_INFO info;
+    UINT size = sizeof info;
+    if (list[i].dwType != RIM_TYPEHID) continue;
+    info.cbSize = sizeof info;
+    if (GetRawInputDeviceInfoA(list[i].hDevice, RIDI_DEVICEINFO, &info, &size) == (UINT)-1) continue;
+    if (info.hid.dwVendorId == 0x054C && info.hid.usUsagePage == 1 && (info.hid.usUsage == 4 || info.hid.usUsage == 5)) return 1;
+  }
+  return 0;
+}
+
 static void on_frame(void* user) {
   (void)user;
   heartbeat++;
   api->write_u32(MAILBOX + 0x0C, heartbeat);
+  /* Now and then: it only changes when something is plugged in or pulled out. */
+  if ((heartbeat & 255) == 1) api->write_u32(MAILBOX + 0x38, sony_pad());
   /* Re-announce now and then in case anything cleared the header. */
   if ((heartbeat & 63) == 0 && api->read_u32(MAILBOX) != MAGIC) announce();
   uint32_t seq = api->read_u32(MAILBOX + 0x10);
@@ -88,7 +110,7 @@ static void on_frame(void* user) {
 
 /* Only WmlApi is used, and it is the same in mod API 1 (game on SDK v0.10) and 2 (v0.15). */
 WML_EXPORT int wml_mod_init(const WmlApi* loader, const WmlMod* mod) {
-  if (!loader || loader->version < 1 || loader->size < sizeof(WmlApi) || !loader->overlay_text) return 1;
+  if (!loader || loader->version < 1 || loader->size < offsetof(WmlApi, overlay_text) + sizeof(loader->overlay_text) || !loader->overlay_text) return 1;
   api = loader;
   self = mod;
   if (!mailbox_ok()) {

@@ -262,24 +262,37 @@ local function enqueue(code) F.queue[#F.queue + 1] = code end
 
 -- ================================================================ Player
 category("Player", {
-  { id = "god", label = "God mode", kind = "toggle",
+  { id = "god", label = "God Mode", kind = "toggle",
     help = "You can't be hurt.",
     -- The flag has one owner, F.sync_invulnerable (below), shared with the
     -- landing and teleport shields.
     off = function(ctx, p) if p and p ~= 0 then F.sync_invulnerable(p) end end },
+  { id="noclip_weapons",label="Weapons in No Clip",kind="toggle",needs="none",v=false,hidden=function() return not F.items.noclip.v end,help="Aim and fire with the triggers. D-pad up/down changes height. A boosts, B opens the wheel." },
   { id = "noclip", label = "No Clip", kind = "toggle", needs = "player",
     help = "Fly through anything. Move: left stick / WASD. Up: RT / Space. Down: LT / Ctrl. Faster: A / Shift." },
-  { id = "health_mult", label = "Health multiplier", kind = "value", default = 1, min = 1, max = 10, step = 0.5, fmt = fmtx,
+  { id = "health_mult", label = "Health Multiplier", kind = "value", default = 1, min = 1, max = 10, step = 0.5, fmt = fmtx,
     help = "Multiplies your maximum health.",
     update = function(ctx, p, v, it) F.scale_health(p, it.v) end,
     off = function(ctx, p) F.scale_health(p, 1) end },
   { id = "items", label = "Items", kind = "page", needs = "none",
-    help = "By itsMJQ: food and drugs as the stores sell them, one at a time or all of them.",
-    open = function() return { title = "Items", rows = {
-      { label = "Give food", kind = "page", open = F.give_page("Food", F.FOOD, function(ctx, e) F.give_drug(ctx, e) end) },
-      { label = "Give drugs", kind = "page", open = F.give_page("Drugs", F.DRUGS, function(ctx, e) F.give_drug(ctx, e) end) },
-    } } end },
-  { id = "heal", label = "Refill health", kind = "action", help = "",
+    open = function()
+      local rows = {
+        { label = "Give Food", kind = "page", open = F.give_page("Food", F.FOOD, function(ctx, e) F.give_drug(ctx, e) end) },
+        { label = "Give Drugs", kind = "page", open = F.give_page("Drugs", F.DRUGS, function(ctx, e) F.give_drug(ctx, e) end) },
+      }
+      -- Locked Cars' tools, only with Locked Cars on
+      local L = package.loaded.loadout
+      if F.on("car_theft") and type(L) == "table" and L.add_pick then
+        rows[#rows + 1] = { label = "Give Lockpick", kind = "action", help = "One more lockpick for Locked Cars.",
+          run = function() L.add_pick(); return "Lockpicks: " .. L.picks() end }
+        if L.add_slim_jim then
+          rows[#rows + 1] = { label = "Give Slim Jim", kind = "action", help = "One Slim Jim for Locked Cars: opens a car quickly, no lock to pick.",
+            run = function() L.add_slim_jim(); return "Slim Jims: " .. L.slim_jims() end }
+        end
+      end
+      return { title = "Items", rows = rows }
+    end },
+  { id = "heal", label = "Refill Health", kind = "action", help = "",
     run = function(ctx, p) write_f32(p + G.P.HEALTH, read_u32(p + G.P.HEALTH_MAX)); return "Health refilled" end },
   { id = "kill_self", label = "Kill Yourself", kind = "action", needs = "player",
     help = "You die and respawn. Also clears invulnerability left on by mistake.",
@@ -327,7 +340,7 @@ category("Player", {
   { id = "max_wanted", label = "Max notoriety", kind = "action",
     run = function(ctx, p) return F.set_notoriety_all(ctx, p, 5) end,
     help = "Police and every gang at full notoriety." },
-  { id = "homies", label = "Homie limit", kind = "value", needs = "none", default = 0, min = 0, max = 10, step = 1,
+  { id = "homies", label = "Homie Limit", kind = "value", needs = "none", default = 0, min = 0, max = 10, step = 1,
     v = S("homie_limit", 0), fmt = function(v) return v == 0 and "Default" or string.format("%d", v) end,
     help = "How many homies can follow you. Requires recruiting to be unlocked." },
   { id = "move_style", label = "Movement style", kind = "list", items = MOVE_STYLES, retired = true,
@@ -374,7 +387,7 @@ category("Player", {
       F.guard_queue[#F.guard_queue + 1] = g
       return "Bodyguard on the way: " .. g[2]
     end },
-  { id = "homie_group", label = "Character homie group", kind = "choice", options = HOMIE_GROUPS, needs = "none",
+  { id = "homie_group", label = "Character Homie Group", kind = "choice", options = HOMIE_GROUPS, needs = "none",
     help = "Which characters Spawn character homie lists.",
     change = function(ctx, p, v, it)
       local spawn = F.items.character_homie
@@ -389,7 +402,7 @@ category("Player", {
       F.guard_queue[#F.guard_queue + 1] = g
       return "Character homie on the way: " .. g[2]
     end },
-  { id = "bodyguard_squad", label = "Bodyguard squad (4)", kind = "action",
+  { id = "bodyguard_squad", label = "Bodyguard Squad (4)", kind = "action",
     help = "Spawns four armed Saints.",
     run = function(ctx, p)
       local room = 10 - read_u32(p + G.PARTY_COUNT) - #F.guard_queue
@@ -397,7 +410,7 @@ category("Player", {
       for i = 1, math.min(4, room) do F.guard_queue[#F.guard_queue + 1] = BODYGUARDS[i] end
       return string.format("%d bodyguards on the way", math.min(4, room))
     end },
-  { id = "dismiss_homies", label = "Dismiss all homies", kind = "action",
+  { id = "dismiss_homies", label = "Dismiss All Homies", kind = "action",
     help = "",
     run = function(ctx, p)
       local n = HOMIES.count(p)
@@ -406,38 +419,38 @@ category("Player", {
       F.REACT.dismissed(F.say_reaction)
       return string.format("Dismissed %d homie%s", n, n == 1 and "" or "s")
     end },
-  { id = "no_cops", label = "No cops", kind = "toggle", needs = "none", byte = { G.VAR.ALLOW_COPS, 0, 1 },
+  { id = "no_cops", label = "No Cops", kind = "toggle", needs = "none", byte = { G.VAR.ALLOW_COPS, 0, 1 },
     help = "Police no longer patrol the streets." },
   { id = "no_gangs", label = "No gangs", kind = "toggle", needs = "none", byte = { G.VAR.ALLOW_GANGS, 0, 1 },
     help = "Gang members no longer roam the streets." },
-  { id = "no_bust", label = "Never busted", kind = "toggle", needs = "none", byte = { G.VAR.ALLOW_BUST, 0, 1 },
+  { id = "no_bust", label = "Never Busted", kind = "toggle", needs = "none", byte = { G.VAR.ALLOW_BUST, 0, 1 },
     help = "" },
-  { id = "no_ragdoll", label = "No ragdoll", kind = "toggle", pbits = G.FLAG.NO_RAGDOLL | G.FLAG.NO_FLINCH, p212 = G.FLAG212.NO_EXPLOSION_FLING | G.FLAG212.NO_KNEECAP,
+  { id = "no_ragdoll", label = "No Ragdoll", kind = "toggle", pbits = G.FLAG.NO_RAGDOLL | G.FLAG.NO_FLINCH, p212 = G.FLAG212.NO_EXPLOSION_FLING | G.FLAG212.NO_KNEECAP,
     help = "You can't be knocked down, staggered or thrown. Being pulled out of a car or bailing out of a moving one still knocks you down (the game waits for it)." },
-  { id = "perfect_aim", label = "Perfect aim", kind = "toggle", pbits = G.FLAG.PERFECT_AIM,
+  { id = "perfect_aim", label = "Perfect Aim", kind = "toggle", pbits = G.FLAG.PERFECT_AIM,
     help = "Every shot goes exactly where you aim." },
   { id = "run", label = "Run boost", kind = "toggle", v = S("run_boost", false),
     help = "Run and sprint faster. Set the speed below." },
   { id = "run_speed", label = "Run speed", kind = "value", default = 1.0, min = 1, max = 6, step = 0.25, fmt = fmtx, oneshot = true,
     v = S("run_speed_multiplier", 1.5), help = "" },
-  { id = "jump", label = "High jump", kind = "toggle", v = S("high_jump", false), help = "Jump higher. Set the height below." },
-  { id = "jump_boost", label = "High jump boost", kind = "value", default = 1.0, min = 1, max = 10, step = 0.5, fmt = fmtx, oneshot = true,
+  { id = "jump", label = "High Jump", kind = "toggle", v = S("high_jump", false), help = "Jump higher. Set the height below." },
+  { id = "jump_boost", label = "High Jump Boost", kind = "value", default = 1.0, min = 1, max = 10, step = 0.5, fmt = fmtx, oneshot = true,
     v = S("jump_multiplier", 4.0), help = "" },
   { id = "landing", label = "Soft landing", kind = "toggle", v = S("soft_landing", false), needs = "none",
     help = "Falls never hurt or stagger you.",
     -- No flailing: the panic-fall speed raised for everyone while on.
     update = function() F.hold_float(G.PANIC_FALL, 100) end,
     off = function() F.release_float(G.PANIC_FALL) end },
-  { id = "quick_crouch", label = "Quick crouch", kind = "toggle", needs = "none", help = "Crouch instantly.",
+  { id = "quick_crouch", label = "Quick Crouch", kind = "toggle", needs = "none", help = "Crouch instantly.",
     update = function()
       F.hold_float(G.CROUCH_ACCEL, 9); F.hold_float(G.CROUCH_DAMPING, 0.75)
     end,
     off = function() F.release_float(G.CROUCH_ACCEL); F.release_float(G.CROUCH_DAMPING) end },
-  { id = "jump_height", label = "Game jump height", kind = "value", needs = "none", default = 0.85, min = 0.2, max = 6, step = 0.1, fmt = fmt2, float = G.VAR.JUMP_HEIGHT,
+  { id = "jump_height", label = "Game Jump Height", kind = "value", needs = "none", default = 0.85, min = 0.2, max = 6, step = 0.1, fmt = fmt2, float = G.VAR.JUMP_HEIGHT,
     help = "The game's own jump height." },
-  { id = "swim_speed", label = "Swim speed", kind = "value", needs = "none", default = 4.5, min = 1, max = 40, step = 0.5, fmt = fmt1, float = G.VAR.SWIM_SPEED,
+  { id = "swim_speed", label = "Swim Speed", kind = "value", needs = "none", default = 4.5, min = 1, max = 40, step = 0.5, fmt = fmt1, float = G.VAR.SWIM_SPEED,
     help = "" },
-  { id = "fall_damage", label = "Fall damage", kind = "value", needs = "none", default = 0.2, min = 0, max = 1, step = 0.05, fmt = fmt2, float = G.VAR.FALL_DAMAGE,
+  { id = "fall_damage", label = "Fall Damage", kind = "value", needs = "none", default = 0.2, min = 0, max = 1, step = 0.05, fmt = fmt2, float = G.VAR.FALL_DAMAGE,
     help = "How much health a hard landing costs. 0 = none." },
   { id = "sprint", label = "Infinite sprint", kind = "toggle", needs = "none", bits = { G.VAR.CHEAT_FLAGS, 0x02000000 },
     help = "Sprint without running out of stamina. Experimental." },
@@ -465,7 +478,7 @@ category("Player", {
 -- choice is remembered in player_model.txt and put back when you load a
 -- game or respawn.
 category("Models", {
-  { id = "model_group", label = "Model group", kind = "choice", options = HOMIE_GROUPS, needs = "none",
+  { id = "model_group", label = "Model Group", kind = "choice", options = HOMIE_GROUPS, needs = "none",
     help = "",
     change = function(ctx, p, v, it)
       local model = F.items.player_model
@@ -473,7 +486,7 @@ category("Models", {
       model.v = 1
       model.ok = nil
     end },
-  { id = "player_model", label = "Player model", kind = "list", items = HOMIE_BY_GROUP["Saints"],
+  { id = "player_model", label = "Player Model", kind = "list", items = HOMIE_BY_GROUP["Saints"],
     help = "The character you play as. Press A / Enter to apply.",
     usable = function(ctx, p, c) return F.model_usable(ctx, c[1]) end,
     run = function(ctx, p, _, it) return F.request_model(p, it.items[it.v]) end },
@@ -489,13 +502,13 @@ category("Models", {
   { id = "reload_character", label = "Reload Character", kind = "action",
     help = "Rebuilds your character as they are, fresh: for animations that are stuck or won't play.",
     run = function(ctx, p) return F.reload_character(ctx, p) end },
-  { id = "line_rate", label = "Character dialogue", kind = "choice", needs = "none", v = 3,
+  { id = "line_rate", label = "Character Dialogue", kind = "choice", needs = "none", v = 3,
     options = { "Off", "Rarely", "Sometimes", "Often" },
     help = "How often the character speaks. Pain and death sounds always play." },
   { id = "missing_moves", label = "Animation Fallback", kind = "choice", needs = "none", v = 1, options = { "On", "Off" },
     help = "Characters with an incomplete animation set borrow the moves they're missing: sprinting, crouching, jumping and weapon handling.",
     change = function(ctx, p) F.apply_movement(ctx, p) end },
-  { id = "loose_parts", label = "Cloth physics", kind = "choice", needs = "none", v = 2,
+  { id = "loose_parts", label = "Cloth Physics", kind = "choice", needs = "none", v = 2,
     options = { "Simulated", "Locked", "Default" },
     help = "Locked: hair and clothing hold their shape. Simulated: they move freely. Default: the game's own behavior.",
     change = function(ctx, p) F.bones.dirty = true end },
@@ -542,7 +555,7 @@ category("Customize", {
     hidden = function() return not F.model.name end,
     help = "Randomizes every part and color.",
     run = function(ctx, p) F.look.custom = true; return F.look_random(p) end },
-  { id = "look_reset", label = "Reset look", kind = "action",
+  { id = "look_reset", label = "Reset Look", kind = "action",
     hidden = function() return not F.model.name end,
     help = "Restores the variation's default look.",
     run = function(ctx, p)
@@ -613,10 +626,10 @@ category("Emotes", {
   { id = "stop_pose", label = "Stop posing", kind = "action", needs = "player",
     help = "",
     run = function(ctx, p) return F.stop_pose(ctx, p) end },
-  { id = "scene", label = "Stage a scene", kind = "list", items = SCENES,
+  { id = "scene", label = "Stage a Scene", kind = "list", items = SCENES,
     help = "Characters appear in front of you and act out a scene.",
     run = function(ctx, p, _, it) return F.stage_scene(p, SCENES[it.v]) end },
-  { id = "clear_scene", label = "Clear scene", kind = "action",
+  { id = "clear_scene", label = "Clear Scene", kind = "action",
     help = "",
     run = function(ctx) return F.clear_scene(ctx) end },
   { id = "repeat_action", label = "Repeat action", kind = "toggle",
@@ -644,7 +657,7 @@ function F.give_page(title, list, give)
     for _, e in ipairs(list) do
       rows[#rows + 1] = { label = e[2], kind = "action", run = function(ctx, p) give(ctx, e); return "Given: " .. e[2] end }
     end
-    rows[#rows + 1] = { label = "Give all", kind = "action", run = function(ctx, p)
+    rows[#rows + 1] = { label = "Give All", kind = "action", run = function(ctx, p)
       for _, e in ipairs(list) do give(ctx, e) end
       return "Given: all " .. title:lower()
     end }
@@ -691,30 +704,14 @@ function F.remove_weapon_page(ctx, p)
     end }
   end
   if #rows == 0 then rows[1] = { label = "No weapons", kind = "action", run = function() return "No weapons to remove" end } end
-  return { title = "Remove weapon", rows = rows }
+  return { title = "Remove Weapon", rows = rows }
 end
-
--- Switches for itsMJQ's character additions, off until switched on. They
--- live in Settings like Restore outfit; layout.lua puts them in Customize.
-F.add_rows("Settings", nil, {
-  { id = "face_react", label = "Reactive expressions", kind = "toggle", needs = "none", v = S("face_reactions", false),
-    help = "By itsMJQ: a pained face when you're hurt, a scared one on fire, a sneer when you shoot, and more, as in Saints Row 2.",
-    off = function() if F.FACE then F.FACE.reset() end end },
-  { id = "voice_reactions", label = "Voice reactions", kind = "toggle", needs = "none", v = S("voice_reactions", false),
-    help = "By itsMJQ: your character speaks up when first hit, crashing, hijacking, arrested, picking up cash, standing around and more. How often follows Character dialogue." },
-  { id = "talking_mouth", label = "Mouth moves when you talk", kind = "toggle", needs = "none", v = S("talking_mouth", false),
-    help = "By itsMJQ: your mouth (and beard) moves while your character says a line outside cutscenes, like Saints Row 2." },
-  { id = "breast_physics", label = "Breast physics", kind = "toggle", needs = "none", v = S("breast_physics", false),
-    help = "By itsMJQ: with Body type at least a quarter female, the chest and the tops over it bounce with running, jumping and stopping. Only your character." },
-})
 
 -- ================================================================ Weapons
 category("Weapons", {
-  { id = "mp_pimp_slap", label = "Multiplayer Pimp Slap", kind = "toggle", needs = "none", v = S("mp_pimp_slap", false),
-    help = "By itsMJQ: the Pimp Slap hits as hard as in multiplayer, so RT knocks people flying; LT is a basic punch. Off: the game's own slap." },
   { id = "infinite_ammo", label = "Infinite ammo", kind = "toggle", needs = "none", byte = { G.VAR.UNLIMITED_AMMO, 1, 0 },
     help = "Reserve ammo never runs out." },
-  { id = "no_reload", label = "No reload", kind = "toggle",
+  { id = "no_reload", label = "No Reload", kind = "toggle",
     help = "Your magazine never empties.",
     update = function(ctx, p)
       local item = read_u32(p + G.P.EQUIPPED)
@@ -732,15 +729,15 @@ category("Weapons", {
       if read_u32(ammo + 16) < mag then write_u32(ammo + 16, mag) end
       if read_u32(ammo + 20) < 1 then write_u32(ammo + 20, 1) end
     end },
-  { id = "fire", label = "Rapid fire", kind = "toggle", needs = "none", v = S("auto_fire", false),
+  { id = "fire", label = "Rapid Fire", kind = "toggle", needs = "none", v = S("auto_fire", false),
     help = "Weapons fire faster.",
     update = function() F.faster_guns(true) end,
     off = function() F.faster_guns(false) end },
   { id = "weapon_switch", label = "Weapon switch", kind = "toggle", needs = "none", v = S("weapon_switch", false),
     help = "By Eazeepz: keys 1 to 8 pick a weapon type, the mouse wheel or D-pad left/right steps. Tap Q (B on a pad) for the next weapon; hold it for the wheel and keep moving." },
-  { id = "weapon_dpad", label = "Weapon switch D-pad", kind = "choice", needs = "none",
-    options = { "Switches weapons", "Left to the game" }, v = (tostring(S("weapon_dpad", "switch")):lower() == "taunts") and 2 or 1,
-    help = "With Weapon switch on: D-pad left/right step through your weapons, or are left to the game (the radio in a car, and D-pad taunts on foot)." },
+  { id = "weapon_dpad", label = "D-Pad", kind = "choice", needs = "none",
+    options = { "Switches Weapons", "Taunts" }, v = (tostring(S("weapon_dpad", "switch")):lower() == "taunts") and 2 or 1,
+    help = "D-pad left/right step through your weapons (with Weapon switch on), or taunt like multiplayer: down Taunt 1, left Taunt 2, right Taunt 3, each with a voice line." },
   { id = "weapon_tap", label = "Weapon wheel tap", kind = "choice", needs = "none",
     options = { "Next weapon", "Wheel only" }, v = (tostring(S("weapon_tap", "next")):lower() == "wheel") and 2 or 1,
     help = "With Weapon switch on: a quick tap of the wheel button (B, or RB on layout 3) gives the next weapon, or does nothing." },
@@ -758,10 +755,11 @@ category("Weapons", {
     hidden = function() return not F.items.bullet_force.v end,
     help = "With Bullet force on: how much harder than the game's own each gun's push is scaled (1 = normal)." },
   { id = "one_hit", label = "One-hit kill", kind = "toggle", help = "Every hit kills. Experimental." },
-  { id = "rocket_ammo", label = "Rocket ammo", kind = "toggle",
+  { id = "rocket_ammo", label = "Rocket Ammo", kind = "toggle",
     help = "Every shot fires a rocket. The blast can hurt you up close.",
     off = function() F.restore_guns() end },
-  { id = "fire_ammo", label = "Fire ammo", kind = "toggle",
+  { id="ghost_rider",label="Ghost Rider",kind="toggle",needs="player",v=false,help="Wear flames and ignite people on contact. Blocks ignition only." },
+  { id = "fire_ammo", label = "Fire Ammo", kind = "toggle",
     help = "Enemies you shoot catch fire." },
   { id = "money_gun", label = "Money gun", kind = "toggle",
     help = "Your shots fire bills that land where the bullet hits; pick them up after. Not with Rocket ammo." },
@@ -773,13 +771,12 @@ category("Weapons", {
   { id = "punch_blast", label = "Punch blast", kind = "choice", needs = "none",
     options = { "Small", "Grenade", "Rocket", "Huge" }, v = 2, hidden = function() return not F.items.explosive_punch.v end,
     help = "How big the explosive punch blast is." },
-  { id = "give_weapons", label = "Give weapons", kind = "page", needs = "none",
-    help = "By itsMJQ: a page of every weapon, each on its own row, then Give all.",
+  { id = "give_weapons", label = "Give Weapon", kind = "page", needs = "none",
     open = F.give_page("Weapons", WEAPONS, function(ctx, w) F_WEAPON_QUEUE[#F_WEAPON_QUEUE + 1] = w[1] end) },
-  { id = "remove_weapon", label = "Remove weapon", kind = "page",
-    help = "By itsMJQ: the weapons you carry; pick one to take it away.",
+  { id = "remove_weapon", label = "Remove Weapon", kind = "page",
     open = function(ctx, p) return F.remove_weapon_page(ctx, p) end },
   { id = "give_weapon", label = "Give weapon", kind = "list", items = WEAPONS,
+    hidden = function() return true end,
     help = "Adds the selected weapon with 500 rounds.",
     run = function(ctx, p, _, it)
       local w = WEAPONS[it.v]
@@ -787,11 +784,12 @@ category("Weapons", {
       return "Given: " .. w[2]
     end },
   { id = "all_weapons", label = "Give every weapon", kind = "action", help = "",
+    hidden = function() return true end,
     run = function(ctx, p)
       for _, w in ipairs(WEAPONS) do F_WEAPON_QUEUE[#F_WEAPON_QUEUE + 1] = w[1] end
       return "Giving every weapon..."
     end },
-  { id = "ammo_all", label = "Refill all ammo", kind = "action", help = "",
+  { id = "ammo_all", label = "Refill All Ammo", kind = "action", help = "",
     run = function(ctx, p)
       local n = F.refill_all(p)
       return n > 0 and string.format("Ammo refilled (%d gun%s)", n, n == 1 and "" or "s") or "No guns to refill"
@@ -805,7 +803,7 @@ do  -- the aim rows (scoped: this file is near Lua's 200-locals limit)
 -- The aiming add-ons (addons.lua): Precise Aim by Eazeepz and Fine Aim by
 -- car123609, bundled with their permission. Only one runs at a time. Precise
 -- Aim's camera is tuned here instead of with its tuning keys.
-local AIM_STYLES = { "Game's own", "Precise Aim", "Fine Aim" }
+local AIM_STYLES = { "Game's own", "Precise Aim", "Fine Aim", "GTA Inspired Precise Aim" }
 local AIM_BUTTONS = { "Each add-on's own", "Toggle", "Hold" }
 local AIM_BUTTON_START = { own = 1, toggle = 2, hold = 3 }
 -- Hold or toggle, handed to both aim add-ons (nil = their own setting).
@@ -813,12 +811,12 @@ function F.apply_aim_button()
   local v = F.items.aim_button.v
   local on = nil
   if v == 2 then on = true elseif v == 3 then on = false end
-  for _, name in ipairs({ "precise", "fine" }) do
+  for _, name in ipairs({ "precise", "fine", "gta" }) do
     local M = F.addon[name]
     if M and M.set_toggle then pcall(M.set_toggle, on) end
   end
 end
-local AIM_START = { off = 1, precise = 2, fine = 3 }
+local AIM_START = { off = 1, precise = 2, fine = 3, gta = 4 }
 local AIM_NAMES = { SR1 = "Saints Row 1", SR2 = "Saints Row 2", SR3 = "Saints Row: The Third",
   SR4 = "Saints Row IV", SR2022 = "Saints Row (2022)", TPA = "Gentle third person" }
 local function aim_label(name)
@@ -880,17 +878,18 @@ F.add_rows("Weapons", "weapon_tap", {
     read = function() local v = read_f32(G.LOOK_SPEED_X) return (v > 0.05 and v < 10) and v or nil end,
     help = "The game's look sensitivity (Options > Controls): how fast the stick turns the camera. Saved for next time. With Precise Aim's own turning it sets the mouse too.",
     change = function(ctx, p, v, it) F.set_camera_turn(it.v) end },
-  { id = "aim_style", label = "Aim style", kind = "choice", needs = "none", options = AIM_STYLES,
+  { id = "aim_style", label = "Aim Style", kind = "choice", needs = "none", options = AIM_STYLES,
     v = AIM_START[tostring(S("aim_style", "off")):lower()] or 1,
-    help = "Precise Aim by Eazeepz: over-the-shoulder camera, accuracy by stance, slow walk. Fine Aim by car123609: aim zoom, slower turning, tighter shots. Both aim on right mouse; LT (Precise) or right stick click (Fine).",
+    help = "Precise Aim by Eazeepz: over-the-shoulder camera, accuracy by stance, slow walk. Fine Aim by car123609: aim zoom, slower turning, tighter shots. GTA Inspired Precise Aim adds soft/hard lock-on, shoulder swap, hitmarkers and vehicle slow motion. Right mouse/LT aims; Fine Aim uses right stick click.",
     change = function(ctx, p, v, it)
       if it.v == 2 then return "Precise Aim: right mouse / LT to aim, Caps Lock / LB slow walk" end
       if it.v == 3 then return "Fine Aim: hold right mouse, or click the right stick, to aim" end
+      if it.v == 4 then return "GTA Inspired Aim: hold right mouse / LT. Options are on this page." end
       return "Aim style: the game's own"
     end },
   { id = "aim_button", label = "Aim button", kind = "choice", needs = "none", options = AIM_BUTTONS,
     v = AIM_BUTTON_START[tostring(S("aim_button", "own")):lower()] or 1,
-    help = "Precise Aim and Fine Aim, mouse and controller: press once to aim and again to stop, or hold to aim. Each add-on's own: Precise toggles, Fine holds the mouse and toggles the pad.",
+    help = "Precise Aim and Fine Aim, mouse and controller: press once to aim and again to stop, or hold to aim. Each add-on's own uses its configured controls. GTA Inspired Aim holds by default.",
     change = function() F.apply_aim_button() end },
   { id = "precise_turning", label = "Precise Aim turning", kind = "choice", needs = "none",
     options = { "Game's own", "Precise Aim's" }, v = (tostring(S("precise_turning", "game")):lower() == "precise") and 2 or 1,
@@ -924,7 +923,7 @@ F.add_rows("Weapons", "weapon_tap", {
   { id = "fine_aim_spread", label = "Fine Aim spread", kind = "value", needs = "none", default = 0.25, min = 0, max = 1.0, step = 0.05,
     fmt = fmt2, live = true, oneshot = true, read = fine_value("spread"), change = fine_set("spread", "spread_multiplier"),
     help = "Bullet spread while aiming with Fine Aim (0 = none, 1 = the game's own)." },
-  { id = "aim_camera", label = "Aim camera", kind = "list", needs = "none", items = AIM_PRESETS,
+  { id = "aim_camera", label = "Aim Camera", kind = "list", needs = "none", items = AIM_PRESETS,
     help = "Precise Aim's camera: Left/Right to pick a style (Saints Row 1 to 2022 and yours), Enter to use it.",
     run = function(ctx, p, v, it)
       local M = precise()
@@ -933,19 +932,19 @@ F.add_rows("Weapons", "weapon_tap", {
       if not M.apply(e[1]) then return "No camera called " .. e[2] end
       return "Aim camera: " .. e[2]
     end },
-  { id = "aim_zoom", label = "Aim zoom", kind = "value", needs = "none", default = 0, min = -3.5, max = 0, step = 0.25,
+  { id = "aim_zoom", label = "Aim Zoom", kind = "value", needs = "none", default = 0, min = -3.5, max = 0, step = 0.25,
     fmt = fmt2, live = true, oneshot = true, read = cam_value("zoom"), change = cam_set("zoom"),
     help = "How far Precise Aim's camera pulls in: 0 = not at all, every -2 halves the distance." },
-  { id = "aim_fov", label = "Aim field of view", kind = "value", needs = "none", default = 0.6, min = 0.5, max = 1, step = 0.05,
+  { id = "aim_fov", label = "Aim Field of View", kind = "value", needs = "none", default = 0.6, min = 0.5, max = 1, step = 0.05,
     fmt = fmt2, live = true, oneshot = true, read = cam_value("fov"), change = cam_set("fov"),
     help = "Field of view while aiming, as a share of the normal one (0.60 = 40% narrower)." },
-  { id = "aim_height", label = "Aim camera height", kind = "value", needs = "none", default = 1.69, min = 0.8, max = 2.6, step = 0.05,
+  { id = "aim_height", label = "Aim Camera Height", kind = "value", needs = "none", default = 1.69, min = 0.8, max = 2.6, step = 0.05,
     fmt = fmt2, live = true, oneshot = true, read = cam_value("height"), change = cam_set("height"),
     help = "Height of the aim camera above your feet, in metres." },
-  { id = "aim_shoulder", label = "Aim shoulder", kind = "value", needs = "none", default = 0.35, min = -1.5, max = 1.5, step = 0.05,
+  { id = "aim_shoulder", label = "Aim Shoulder", kind = "value", needs = "none", default = 0.35, min = -1.5, max = 1.5, step = 0.05,
     fmt = fmt2, live = true, oneshot = true, read = cam_value("shoulder"), change = cam_set("shoulder"),
     help = "Sideways offset of the aim camera, in metres: positive = right shoulder, negative = left." },
-  { id = "aim_reset", label = "Reset aim camera", kind = "action", needs = "none",
+  { id = "aim_reset", label = "Reset Aim Camera", kind = "action", needs = "none",
     help = "Puts zoom, field of view, height and shoulder back to the picked camera's own values.",
     run = function()
       local M = precise()
@@ -953,7 +952,7 @@ F.add_rows("Weapons", "weapon_tap", {
       M.apply(M.preset())
       return "Aim camera reset to " .. aim_label(M.preset())
     end },
-  { id = "aim_save", label = "Save as my camera", kind = "action", needs = "none",
+  { id = "aim_save", label = "Save as My Camera", kind = "action", needs = "none",
     help = "Saves this aim camera as one of yours (up to 8); it is listed under Aim camera.",
     run = function()
       local M = precise()
@@ -982,7 +981,7 @@ end
 end
 
 category("Vehicles", {
-  { id = "veh_god", label = "Vehicle god mode", kind = "toggle", needs = "vehicle", vbits_a = G.VFLAG_A.INVULNERABLE,
+  { id = "veh_god", label = "Vehicle God Mode", kind = "toggle", needs = "vehicle", vbits_a = G.VFLAG_A.INVULNERABLE,
     help = "Your vehicle can't be damaged.",
     update = function(ctx, p, v, it)
       -- Health alone doesn't keep doors and panels on: parts are damaged on
@@ -994,33 +993,30 @@ category("Vehicles", {
       if hp < max then G.call(ctx, G.VEHICLE_REPAIR, { v }, 1.0) end
       write_u32(v + G.V.HP, max)
     end },
-  { id = "veh_repair", label = "Repair vehicle", kind = "action", needs = "vehicle", help = "",
+  { id = "veh_repair", label = "Repair Vehicle", kind = "action", needs = "vehicle", help = "",
     run = function(ctx, p, v) G.call(ctx, G.VEHICLE_REPAIR, { v }, 1.0); return "Repaired" end },
   { id = "tank", label = "Tank mode", kind = "toggle", needs = "vehicle", vbits_b = G.VFLAG_B.INFINITE_MASS, v = S("vehicle_tank", false),
     help = "Your vehicle can't be pushed around in collisions." },
-  { id = "bulletproof", label = "Bulletproof glass", kind = "toggle", needs = "vehicle", vbits_b = G.VFLAG_B.BULLETPROOF_GLASS,
+  { id = "bulletproof", label = "Bulletproof Glass", kind = "toggle", needs = "vehicle", vbits_b = G.VFLAG_B.BULLETPROOF_GLASS,
     help = "" },
-  { id = "never_flat", label = "Bulletproof tires", kind = "toggle", needs = "vehicle", vbits_b = G.VFLAG_B.NEVER_FLAT,
+  { id = "never_flat", label = "Bulletproof Tires", kind = "toggle", needs = "vehicle", vbits_b = G.VFLAG_B.NEVER_FLAT,
     help = "" },
   { id = "no_fling", label = "No explosion fling", kind = "toggle", needs = "vehicle", vbits_a = G.VFLAG_A.NO_EXPLOSION_FLING,
     help = "Explosions no longer throw your vehicle." },
-  { id = "car_grip", label = "Extra car grip", kind = "toggle", needs = "none",
+  { id = "car_grip", label = "Extra Car Grip", kind = "toggle", needs = "none",
     help = "Keeps your vehicle planted at high speed.",
     update = function(ctx, p, v) if p ~= 0 then F.car_grip(v) end end,
     off = function() F.car_grip(nil) end },
   { id = "nitro_all", label = "Nitrous in every vehicle", kind = "toggle", needs = "none", v = S("vehicle_nitrous_everywhere", false),
-    saved_now = true,
-    help = "Every vehicle gets nitrous (Shift). Switching it on works from the next start; off stops it at once.",
-    change = function(ctx, p, v, it)
-      if F.save_now then F.save_now(it) end
-      if it.v and not F.nitro_patched then return "Nitrous in every vehicle: from the next start" end
-    end },
-  { id = "max_speed", label = "Extra top speed (mph)", kind = "value", needs = "vehicle", default = 0, min = 0, max = 300, step = 10, fmt = fmtint,
+    help = "Every vehicle gets nitrous (Shift).",
+    update = function() end,
+    off = function() end },
+  { id = "max_speed", label = "Extra Top Speed (mph)", kind = "value", needs = "vehicle", default = 0, min = 0, max = 300, step = 10, fmt = fmtint,
     help = "Raises your vehicle's top speed limit.",
     update = function(ctx, p, v, it)
       local e = G.engine_object(v)
       if not e then return end
-      write_f32(e + G.ENGINE.EXTRA_TOP_SPEED, it.v * G.MPH_TO_MS)
+      write_f32(e + G.ENGINE.EXTRA_TOP_SPEED, (it.v + (F.bt_speed_extra or 0)) * G.MPH_TO_MS)
       local flags = read_u8(e + G.ENGINE.FLAGS)
       if (flags & G.ENGINE_FLAG_EXTRA_SPEED) == 0 then write_u8(e + G.ENGINE.FLAGS, flags | G.ENGINE_FLAG_EXTRA_SPEED) end
     end,
@@ -1067,7 +1063,7 @@ category("Vehicles", {
   { id = "plate_style", label = "Licence plate style", kind = "choice", needs = "none", options = F.PLATE_STYLES,
     help = "The plate itself on every car you drive: the Stilwater plate, or the Bill Ender Autos dealer frame. Default Game's own.",
     change = function(ctx, p, v, it) return F.plate_change(ctx, p, v, it, "Plate style") end },
-  { id = "boom", label = "Destroy vehicle", kind = "action", needs = "vehicle", help = "",
+  { id = "boom", label = "Destroy Vehicle", kind = "action", needs = "vehicle", help = "",
     run = function(ctx) G.console(ctx, "boom"); return "Boom" end },
   { id = "spawn_vehicle", label = "Spawn vehicle", kind = "list", items = VEHICLES.spawn, needs = "player",
     help = "",
@@ -1077,7 +1073,7 @@ category("Vehicles", {
     end },
   { id = "remove_vehicles", label = "Remove spawned vehicles", kind = "action", needs = "player", help = "",
     run = function(ctx) return F.remove_spawned(ctx, F.spawned_vehicles, "vehicle") end },
-  { id = "garage", label = "Deliver to garage", kind = "list", items = VEHICLES, needs = "player",
+  { id = "garage", label = "Deliver to Garage", kind = "list", items = VEHICLES, needs = "player",
     help = "Adds the selected vehicle to your garage.",
     run = function(ctx, p, _, it)
       local veh = VEHICLES[it.v]
@@ -1094,7 +1090,7 @@ category("Vehicles", {
 category("World", {
   { id = "weather", label = "Weather", kind = "choice", needs = "none", options = WEATHER, help = "Default lets the weather change on its own.",
     change = function(ctx, p, _, it) G.script(ctx, string.format("set_weather(%d, true)", it.v - 2)) end },
-  { id = "hour", label = "Time of day", kind = "value", needs = "none", default = 12, min = 0, max = 23, step = 1, wrap = true, fmt = fmtint, live = true, oneshot = true,
+  { id = "hour", label = "Time of Day", kind = "value", needs = "none", default = 12, min = 0, max = 23, step = 1, wrap = true, fmt = fmtint, live = true, oneshot = true,
     help = "",
     read = function() return read_u8(G.VAR.CLOCK_HOUR) end,
     change = function(ctx, p, _, it) G.script(ctx, string.format("set_time_of_day(%d, 0)", it.v)) end },
@@ -1102,32 +1098,28 @@ category("World", {
     help = "The sky and lighting of one part of the day, whatever the time. Default follows the clock.",
     change = function(ctx, p, v, it) return F.set_sky(it.v) end,
     off = function() F.set_sky(1) end },
-  { id = "freeze_clock", label = "Freeze time", kind = "toggle", needs = "none", help = "",
+  { id = "freeze_clock", label = "Freeze Time", kind = "toggle", needs = "none", help = "",
     update = function(ctx, p, v, it)
       local rate = read_f32(G.VAR.CLOCK_RATE)
       if rate ~= 0 then it.saved = rate; write_f32(G.VAR.CLOCK_RATE, 0) end
     end,
     off = function(ctx, p, v, it) write_f32(G.VAR.CLOCK_RATE, it.saved or 40) end },
-  { id = "clear", label = "Clear streets", kind = "action", needs = "none",
+  { id = "clear", label = "Clear Streets", kind = "action", needs = "none",
     help = "Removes all traffic and pedestrians until Restore Streets.",
     run = function(ctx)
       -- spawning_remove_all also leaves spawning off: the streets stay empty until Restore Streets
       G.script(ctx, "spawning_remove_all()")
       return "Streets cleared"
     end },
-  { id = "restore_traffic", label = "Restore streets", kind = "action", needs = "none",
+  { id = "restore_traffic", label = "Restore Streets", kind = "action", needs = "none",
     help = "Resumes traffic and pedestrians.",
     run = function(ctx) G.script(ctx, "spawning_on()"); return "Traffic and peds back on" end },
-  { id = "drop", label = "Ragdoll all NPCs", kind = "action", needs = "player", help = "",
+  { id = "drop", label = "Ragdoll All NPCs", kind = "action", needs = "player", help = "",
     run = function(ctx) G.console(ctx, "super_ragdoll"); return "Everybody drop!" end },
   { id = "kill_all", label = "Kill Everyone", kind = "action", needs = "player", help = "Kills NPCs nearby. Homies and story characters are spared; no notoriety.",
     run = function(ctx, p) return F.kill_everyone(ctx, p) end },
-  { id = "burn_all", label = "Burn everyone", kind = "action", needs = "player",
-    help = "Sets the people around you on fire, eight a frame. Homies, anyone within 7 m of a homie and story characters are left alone.",
-    run = function(ctx, p) return F.kill_everyone(ctx, p, "burn") end },
-  { id = "explode_all", label = "Explode everyone", kind = "action", needs = "player",
-    help = "A grenade blast on each person around you, eight a frame. Homies, anyone within 7 m of a homie and story characters are left alone; stand clear, the blasts can catch you.",
-    run = function(ctx, p) return F.kill_everyone(ctx, p, "blast") end },
+  { id="burn_all",label="Burn Everyone",kind="action",needs="player",help="Ignite nearby people except your crew.",run=function(ctx,p) return F.kill_everyone(ctx,p,"burn") end },
+  { id="explode_all",label="Explode Everyone",kind="action",needs="player",help="Trigger nearby blasts. You and your crew can take splash damage.",run=function(ctx,p) return F.kill_everyone(ctx,p,"blast") end },
   { id = "everybody", label = "Everybody...", kind = "list", needs = "player", items = {
       { { "dance a", "dance b", "dance c", "dance d" }, "Dance" },
       { { "breakdancer stand" }, "Breakdance" },
@@ -1162,7 +1154,7 @@ category("World", {
     run = function(ctx) F.queue_crowd(40); return "A crowd is forming" end },
   { id = "remove_people", label = "Remove spawned people", kind = "action", needs = "player", help = "",
     run = function(ctx) return F.remove_spawned(ctx, F.spawned_people, "person") end },
-  { id = "cash_rain", label = "Drop cash around me", kind = "action", needs = "player",
+  { id = "cash_rain", label = "Money Drop", kind = "action", needs = "player",
     help = "Scatters 10 bills of $10 to $500 on the ground around you.",
     run = function() F.queue_drops("cash", 10); return "Making it rain" end },
   { id = "weapon_rain", label = "Drop weapons around me", kind = "list", items = WEAPONS.drop, needs = "player",
@@ -1331,7 +1323,10 @@ category("Visual", {
   { id = "filter", label = "Filter", kind = "list", needs = "none", items = FILTERS,
     help = "",
     run = function(ctx, p, v, it) return F.set_filter(FILTERS[it.v]) end },
-  { id = "free_cam", label = "Free camera", kind = "toggle", needs = "player", momentary = true,
+  { id = "camera_shortcut", label = "Quick Camera shortcut", kind = "toggle", needs = "none", v = true,
+    help = "L3 + R3 or F9 opens Free Camera with Fly and Freeze World. F9 avoids the existing Alt secondary-attack binding." },
+  { id = "camera_hide_ui", label = "Quick Camera hides HUD", kind = "toggle", needs = "none", v = true, help = "Hide the player HUD when the shortcut starts Free Camera. Off keeps the HUD visible; leaving the camera restores its previous state." },
+  { id = "free_cam", label = "Free Camera", kind = "toggle", needs = "none",
     help = "Move: WASD / left stick. Look: mouse / right stick. Up / down: E / Q or triggers. Zoom: Z / X or LB / RB. Faster: Shift. A / Enter plays from this shot.",
     change = function(ctx, p, v, it)
       if it.v then
@@ -1353,30 +1348,27 @@ category("Visual", {
       if require("snapshot").active(FREECAM) then return "Snapshot is open" end
       return "Close the menu, then F9 or both sticks"
     end },
-  { id = "cam_mode", label = "Free camera mode", kind = "choice", needs = "none", options = FREECAM.MODES,
+  { id = "cam_mode", label = "Free Camera Mode", kind = "choice", needs = "none", options = FREECAM.MODES,
     help = "Fly: move the camera freely. Fixed shot: the camera holds still while you play. Tracking shot: it holds still and follows you.",
     change = function(ctx, p, v, it)
       FREECAM.set_mode(it.v)
       if FREECAM.on then return it.v == 1 and "Flying the camera" or "Playing from the shot" end
       return "Used when Free camera is on"
     end },
-  { id = "freeze_world", label = "Freeze world", kind = "toggle", needs = "player",
+  { id = "freeze_world", label = "Freeze World", kind = "toggle", needs = "player",
     help = "Pauses the world while the menu or the free camera is in use.",
-    update = function()
-      local frozen = MENU_OPEN() or FREECAM.flying()
-      -- (not frozen while Bullet Time has the world slowed: it's Bullet Time's to set)
-      if not frozen and F.BT and F.BT.owns_time then return end
-      wml.write_f32(G.TIME_DIV, frozen and 100000 or 1.0)
+    update = function(ctx)
+      require("camera_quick").freeze(ctx, MENU_OPEN() or FREECAM.flying())
     end,
-    off = function() wml.write_f32(G.TIME_DIV, 1.0) end },
-  { id = "render_mode", label = "Render mode", kind = "choice", needs = "player", options = F.RENDER_MODE_NAMES,
+    off = function(ctx) require("camera_quick").freeze(ctx,false) end },
+  { id = "render_mode", label = "Engine Renders", kind = "choice", needs = "player", options = F.RENDER_MODE_NAMES,
     help = "The renderer's own views: no sky, no textures, no people, people only, or Pitch Black (only you).",
     update = function(ctx, p) F.pitch_update(ctx, p) end,
     change = function(ctx, p, v, it) return F.set_render_mode(ctx, it.v) end,
     off = function(ctx) F.set_render_mode(ctx, 1) end },
   -- Draw distance: the renderer's forced fade distance (console r_force_fade_dist),
   -- sent again now and then (a load puts the game's own back).
-  { id = "draw_distance", label = "Draw distance", kind = "value", needs = "none", default = 1, min = 1, max = #F.DRAW_DISTANCES, step = 1,
+  { id = "draw_distance", label = "Draw Distance", kind = "value", needs = "none", default = 1, min = 1, max = #F.DRAW_DISTANCES, step = 1,
     fmt = function(n) return F.DRAW_DISTANCES[n][1] end,
     help = "How far away buildings, props and scenery still show before they fade out. Default is the game's own.",
     change = function(ctx, p, v, it) return F.set_draw_distance(ctx, it.v) end,
@@ -1411,6 +1403,7 @@ F.PLACES = PLACES
 -- keep the way you face.
 function F.teleport_to(ctx, p, x, y, z, facing)
   F.last_teleport = { "menu teleport", F.tick }
+  wml.log(string.format("menu teleport: %.1f %.1f %.1f", x, y, z))
   local pos = G.floats(ctx, { x, y + 0.5, z, 0 }, 0)
   local rows = G.floats(ctx, {}, 16)
   if facing then
@@ -1423,6 +1416,15 @@ function F.teleport_to(ctx, p, x, y, z, facing)
   write_f32(p + G.P.FALL_START, x); write_f32(p + G.P.FALL_START + 4, y + 0.5); write_f32(p + G.P.FALL_START + 8, z)
 end
 
+-- A short step (a metre or two: behind a car's trunk, to its door): only the body is put there
+-- (HUMAN_PLACE, physics with it) and turned. Not the teleport: the game's player teleport clears
+-- the cars around you as if you'd arrived somewhere new (2.6.106: the police SUV and its cruisers
+-- went the moment a trunk closed).
+function F.step_to(ctx, p, x, y, z, facing)
+  G.call(ctx, G.HUMAN_PLACE, { p, G.floats(ctx, { x, y, z, 0 }, 0), 0, 0xFFFFFFFF })
+  if facing then for i = 1, 9 do write_f32(p + 32 + (i - 1) * 4, facing[i]) end end
+end
+
 -- Stores and activities, by the game's own navpoint names (places.lua):
 -- the script teleport takes you to the navpoint outside a store's door, or
 -- to where an activity starts.
@@ -1432,6 +1434,40 @@ function F.teleport_nav(ctx, p, nav, name)
   F.last_teleport = { "menu teleport", F.tick }
   G.script(ctx, string.format('teleport("#PLAYER#", "%s")', nav))
   return "Teleported to " .. name
+end
+-- Use the live city marker list even with the HUD disabled. Some
+-- confessionals have a marker but no named outside navpoint.
+function F.service_page(ctx,p,icon,label,navs)
+  local rows,spots={},{}
+  if ctx and p and p~=0 then
+    local state={x=read_f32(p+G.P.POS),z=read_f32(p+G.P.POS+8)}
+    local ok=pcall(require('map_markers').scan,ctx,state,icon)
+    if ok then
+      for _,q in ipairs(state.markers or {}) do
+        if q.name:gsub('_glow$','')==icon and math.abs(q.x)<10000 and math.abs(q.z)<10000 and math.abs(q.y)<1000 then
+          local duplicate=false
+          for _,v in ipairs(spots) do if (v.x-q.x)^2+(v.z-q.z)^2<225 then duplicate=true end end
+          if not duplicate then spots[#spots+1]=q end
+        end
+      end
+    end
+    table.sort(spots,function(a,b) return a.x<b.x end)
+    if #spots>=#navs then
+      for i,q in ipairs(spots) do
+        rows[i]={label=label..' '..i,kind='action',run=function(c,player)
+          if (G.vehicle_object(player) or 0)~=0 then return 'Get out of the vehicle first' end
+          F.teleport_to(c,player,q.x,q.y,q.z)
+          return 'Teleported to '..label
+        end}
+      end
+    end
+  end
+  if #rows==0 then
+    for i,n in ipairs(navs) do
+      rows[i]={label=label..' '..i,kind='action',run=function(c,player) return F.teleport_nav(c,player,'shops_sr_city_$'..n,label) end}
+    end
+  end
+  return {title=label,rows=rows}
 end
 local function nav_groups(title, groups)
   return function()
@@ -1483,30 +1519,18 @@ category("Teleport", {
       F.teleport_to(ctx, p, pl[4], pl[5], pl[6])
       return "Teleported to " .. pl[2]
     end },
+  { id="tp_movies",label="Movie Theaters",kind="page",open=function(ctx,p) return F.service_page(ctx,p,"map_store_movie","Movie Theater",{"theatre000","theatre001"}) end },
+  { id="tp_forgive",label="Forgive and Forget",kind="page",open=function(ctx,p) return F.service_page(ctx,p,"map_store_forgive","Forgive and Forget",{"forgive and forget000"}) end },
   { id = "tp_stores", label = "Stores", kind = "page", open = nav_groups("Stores", STORE_GROUPS) },
   { id = "tp_activities", label = "Activities", kind = "page", open = nav_groups("Activities", ACTIVITY_GROUPS) },
-  { id = "tp_strongholds", label = "Strongholds", kind = "page",
-    help = "By itsMJQ: the start of every stronghold.", open = function()
+  { id = "tp_strongholds", label = "Strongholds", kind = "page", open = function()
       local r = {}
       for _, sh in ipairs(F.STRONGHOLDS) do
         r[#r + 1] = { label = sh[1], kind = "action", run = function(ctx, p) return F.teleport_nav(ctx, p, sh[2], sh[1]) end }
       end
       return { title = "Strongholds", rows = r }
     end },
-  { id = "tp_theaters", label = "Theaters", kind = "page",
-    help = "By itsMJQ: the movie theaters, where missions are replayed.", open = function()
-      return { title = "Theaters", rows = {
-        { label = "Theater 1", kind = "action", run = function(ctx, p) return F.teleport_nav(ctx, p, "shops_sr_city_$theatre000", "the theater") end },
-        { label = "Theater 2", kind = "action", run = function(ctx, p) return F.teleport_nav(ctx, p, "shops_sr_city_$theatre001", "the theater") end },
-      } }
-    end },
-  { id = "tp_forgive", label = "Forgive and Forget", kind = "page",
-    help = "By itsMJQ: the Forgive and Forget, where notoriety is cleared.", open = function()
-      return { title = "Forgive and Forget", rows = {
-        { label = "Forgive and Forget", kind = "action", run = function(ctx, p) return F.teleport_nav(ctx, p, "shops_sr_city_$forgive and forget000", "Forgive and Forget") end },
-      } }
-    end },
-  { id = "waypoint_auto", label = "Auto-teleport to waypoint", kind = "toggle", needs = "none", v = S("waypoint_teleport", false),
+  { id = "waypoint_auto", label = "Auto Teleport to Waypoint", kind = "toggle", needs = "none", v = S("waypoint_teleport", false),
     help = "Setting a waypoint on the map takes you there.",
     change = function(ctx, p, v, it)
       if it.v and WAYPOINT.standalone then
@@ -1525,9 +1549,11 @@ category("Teleport", {
 
 -- ================================================================ Creator
 -- Stunt parks from the SR Creator mod's pieces (creator.lua talks to it).
+do
 local CREATOR = require("creator")
 category("Creator", CREATOR.rows(S))
 CREATOR.attach(F)
+end
 
 -- Movement style and the walk and run variants: in Customize (below Voice)
 -- as your Playa, in Models when you play as someone else.
@@ -1664,10 +1690,10 @@ end
 
 -- ================================================================ Settings
 category("Settings", {
-  { id = "master", label = "All tweaks", kind = "toggle", needs = "none", v = true, help = "Turns every tweak on or off." },
-  { id = "status", label = "Show active tweaks", kind = "action", needs = "none", help = "",
+  { id = "master", label = "All Tweaks", kind = "toggle", needs = "none", v = true, help = "Turns every tweak on or off." },
+  { id = "status", label = "Show Active Tweaks", kind = "action", needs = "none", help = "",
     run = function() return F.status_line() end },
-  { id = "outfit_back", label = "Restore outfit", kind = "action", needs = "player",
+  { id = "outfit_back", label = "Restore Outfit", kind = "action", needs = "player",
     help = "Restores the outfit you wore before changing character.",
     run = function(ctx, p) return F.outfit_back(ctx, p) end },
   { id = "unlock_music", label = "Unlock all music", kind = "action", needs = "player",
@@ -1679,15 +1705,15 @@ category("Settings", {
   { id = "unlock_clothing", label = "Unlock all clothing", kind = "action",
     help = "Adds every clothing and jewelry item to your wardrobe.",
     run = function(ctx, p) return F.unlock_clothing(ctx, p) end },
-  { id = "tribal_hud", label = "HUD styles", kind = "toggle", needs = "none",
-    help = "A HUD that moves with the camera and reacts to hits, in the Default+ or SR '22 design. The reactive weapon wheel stays as it is." },
-  { id = "low_health_fx", label = "Low health visuals", kind = "toggle", needs = "none",
+  { id = "tribal_hud", label = "HUD Styles", kind = "toggle", needs = "none",
+    help = "A HUD that moves with the camera and reacts to hits, in the Default+, SR '22, GTA x Saints Row, E3 2005 or GTA VI design, with matching weapon wheels." },
+  { id = "low_health_fx", label = "Low Health", kind = "toggle", needs = "none",
     help = "A pulsing dark red edge to the screen when your health is low." },
-  { id = "low_sprint_fx", label = "Low sprint visuals", kind = "toggle", needs = "none",
+  { id = "low_sprint_fx", label = "Low sprint", kind = "toggle", needs = "none",
     help = "The screen edges darken as your sprint runs out." },
-  { id = "low_health_echo", label = "Low health sound echo", kind = "toggle", needs = "none",
+  { id = "low_health_echo", label = "Low Health Echo", kind = "toggle", needs = "none",
     help = "The low health warning echoes softly as it ends, as in Saints Row 2 and 3." },
-  { id = "look_pose", label = "Customization pose", kind = "choice", options = { "On", "Off" }, needs = "none",
+  { id = "look_pose", label = "Customization T-Pose", kind = "choice", options = { "On", "Off" }, needs = "none",
     help = "Your character holds a T-pose while customizing." },
 })
 
@@ -1860,11 +1886,26 @@ function F.page_juiced_expressions(ctx,p)
     back=function(c) F.wear_pending=nil;show(c,F.expression) end}
 end
 -- Reactive Expressions (face_react.lua): a moment's face for what happens to
--- you, over the one you chose. Off unless switched on (face_reactions in
--- mod.ini; Save tweaks keeps it). The row is also on Facial Expressions.
+-- you, over the one you chose. On unless switched off (face_reactions.txt).
 F.FACE = require('face_react')
-F.FACE.enabled = function() return FACIAL.enabled() and F.on("face_react") end
-function F.face_react_row() return F.items.face_react end
+F.FACE_FILE = wml.mod_folder .. "/face_reactions.txt"
+do
+  local f = io.open(F.FACE_FILE, "rb")
+  local s = f and f:read("a") or ""
+  if f then f:close() end
+  F.face_react_on = not s:match("^%s*off")
+end
+F.FACE.enabled = function() return FACIAL.enabled() and F.face_react_on end
+function F.face_react_row()
+  return { id = "face_react", label = "Reactive Expressions", kind = "toggle", needs = "none", v = F.face_react_on,
+    help = "A pained face when you're hurt, a scared one on fire, a sneer when you shoot, and more, as in Saints Row 2.",
+    change = function(_, _, _, it)
+      F.face_react_on = it.v == true
+      if not F.face_react_on then F.FACE.reset() end
+      local f = io.open(F.FACE_FILE, "wb")
+      if f then f:write(F.face_react_on and "on\n" or "off\n"); f:close() end
+    end }
+end
 -- Your attacks (for Voice reactions: never a "bumped into you" line), from anim_actions names.
 F.ATTACK_ACTIONS = { "punch move r", "punch move l", "punch L 1", "punch R 1", "punch L 2", "punch R 2", "melee", "melee moving",
   "crouch melee", "crouch melee moving", "prone kick", "prone kick short", "prone kick med", "prone kick long", "prone attack",
@@ -1887,7 +1928,7 @@ G.hook(G.ACTION_PLAY, function(ctx)
   if mine and F.attack_actions[n] then F.REACT.note_attack() end
   ctx:call_original()
   -- (after the game starts it: the powerup face lasts while this track plays)
-  if mine and F.on("face_react") and (ctx:r(3)&0xFF)~=0 then
+  if mine and F.face_react_on and (ctx:r(3)&0xFF)~=0 then
     if F.face_actions[n] then F.FACE.action(F.face_actions[n],read_u32(human+760))
     elseif F.attack_actions[n] then F.FACE.trigger('melee',read_u32(human+760)) end
   end
@@ -1984,6 +2025,8 @@ do
       local rows = {}
       for _, id in ipairs(g[3]) do if by_id[id] then rows[#rows + 1] = by_id[id]; taken[id] = true end end
       if g[1]=="settings_ui_plus" then
+        local row=require("menu_settings").row()
+        table.insert(rows,1,row);F.items[row.id]=row
         -- HUD Options holds the HUD switch and the three screen effects.
         local hud, extras, keep = nil, {}, {}
         for _,row in ipairs(rows) do
@@ -1992,7 +2035,7 @@ do
           else keep[#keep+1]=row end
         end
         if hud then
-          local pg={id="sr22_hud_settings",label="HUD options",kind="page",needs="none",
+          local pg={id="sr22_hud_settings",label="HUD Options",kind="page",needs="none",
             help="The reactive HUD and its two designs, plus the low health and low sprint effects.",
             open=function() return require("hud_settings").page(hud,extras) end}
           keep[#keep+1]=pg; F.items.sr22_hud_settings=pg
@@ -2024,7 +2067,7 @@ do
     { "player_voice_lines", "Voice Lines", {}, "Every line your character's voice has.", open = function(ctx, p) return F.page_voice_lines(ctx, p) end },
   })
   group("Settings", {
-    { "settings_ui_plus", "UI+", { "tribal_hud", "low_health_fx", "low_sprint_fx", "low_health_echo" }, "HUD styles and their options, and the low health and low sprint screen effects." },
+    { "settings_ui_plus", "UI+", { "tribal_hud", "low_health_fx", "low_sprint_fx", "low_health_echo" }, "The menu's look and the HUD options." },
     { "settings_unlocks", "Unlocks", { "unlock_music", "unlock_collectibles", "unlock_clothing" }, "Music, collectibles and clothing." },
     { "settings_tweaks", "Tweak Settings", { "outfit_back", "look_pose", "missing_moves", "loose_parts" },
       "Restore outfit, customization pose, animation fallback, cloth physics." },
@@ -2108,7 +2151,10 @@ end
 -- Items that were active last update and need their `off` run.
 local was_active = {}
 
-function F.on(id) return F.enabled and F.items[id].v end
+function F.on(id)
+  if (id=="car_theft" or id=="loadout") and package.loaded.hard_way and package.loaded.hard_way.shared then return false end
+  return F.enabled and F.items[id].v
+end
 
 -- Called every game update from the hook, after the game's own work.
 F.tick = 0
@@ -2124,7 +2170,9 @@ end
 function F.set_menu_open(open) F_menu_open = open end
 
 function F.update(ctx)
+  require("playa_identity").update(F)
   F.tick = F.tick + 1
+  F.update_flames(ctx,G.player())
   local p = G.player()
   local v, h = 0, 0
   if p ~= 0 then
@@ -2203,6 +2251,7 @@ function F.update(ctx)
   F.apply_filter()
   if #F.watch_people > 0 then F.check_spawned() end
   if F.tick % 100 == 0 then F.sweep_people(ctx) end
+  if p ~= 0 then F.limit_nitro(ctx, p) end
   if F.stop_requested then
     F.stop_requested = false
     if p ~= 0 and (F.posing or F.repeating or F.release_at or F.looping) then
@@ -2214,11 +2263,10 @@ function F.update(ctx)
   if F.repeating then F.repeat_action(ctx, p) end
   if F.looping then F.loop_action(ctx, p) end
   if p ~= 0 and #burn_queue > 0 then burn_queued(ctx, p) end
-  if F.crowd_fx then F.crowd_update(ctx, p) end
   F.bullet_extras()
   if p ~= 0 then F.drops_update(ctx, p) end
   if p ~= 0 then F.punch_update(ctx, p) end
-  F.update_slap(ctx, p, F.on("mp_pimp_slap"))
+  F.update_slap(ctx, p, F.enabled)
   -- (a choice row never runs its own update, so the taunts are run here)
   F.update_taunts(ctx, p)
   if next(patched) and not F.on("rocket_ammo") then F.restore_guns() end
@@ -2238,7 +2286,7 @@ function F.update(ctx)
   F.update_reactions(ctx, p, F_menu_open)
   F.update_expression(ctx, p)
   F.body_gender.update(ctx, p)
-  require('breast_physics').update(p, F.on("breast_physics") and F.body_gender.value or 0, G.vehicle_object(p) == nil)
+  require('breast_physics').update(p, F.body_gender.value, G.vehicle_object(p) == nil)
   F.update_echo(ctx)
   F.update_music(ctx)
   if F.tick % 25 == 0 and p ~= 0 then F.fix_guard_heads(ctx) end
@@ -2251,8 +2299,9 @@ function F.update(ctx)
   end
   if p ~= 0 and G.playing(p) then
     if #F.guard_queue > 0 then F.spawn_guard(ctx, p, table.remove(F.guard_queue, 1)) end
-    F.join_guards(ctx, p)
   end
+  -- Somebody can also be let into the party while you sit in a car.
+  if p ~= 0 and #F.guards_joining > 0 and not G.in_cutscene() and not G.screen_up() and not G.in_front_end() then F.join_guards(ctx, p) end
 end
 
 -- ------------------------------------------------------------- no reload
@@ -2343,7 +2392,6 @@ end
 -- (70 death scream, 71 fire scream, 73 panting).
 F.TALK = require('talk_face')
 function F.talk_start(ctx, p, situation)
-  if not F.on("talking_mouth") then return end
   if situation == 70 or situation == 71 or situation == 73 or G.in_cutscene() then return end
   local R = require('juiced_runtime')
   if not R.owns(p) then require('juiced_player').prepare(ctx, p) end
@@ -2354,6 +2402,8 @@ G.hook(G.SAY_LINE, function(ctx)
   pcall(F.REACT.heard, ctx:r(3) & 0xFFFFFFFF, ctx:r(4) & 0xFFFFFFFF, read_u32(G.PLAYER), F.say_reaction)
   if (ctx:r(3) & 0xFFFFFFFF) == read_u32(G.PLAYER) and F.FACE then F.FACE.said(ctx:r(4) & 0xFFFFFFFF) end
   if (ctx:r(3) & 0xFFFFFFFF) == read_u32(G.PLAYER) then F.talk_start(ctx, ctx:r(3) & 0xFFFFFFFF, ctx:r(4) & 0xFFFFFFFF) end
+  -- (Bullet Time: your voice isn't slowed)
+  if (ctx:r(3) & 0xFFFFFFFF) == read_u32(G.PLAYER) and package.loaded.bullet_time then pcall(package.loaded.bullet_time.voice_heard) end
   if own_breath_call(ctx, true) then return end
   local M = F.model
   local human, situation = ctx:r(3) & 0xFFFFFFFF, ctx:r(4) & 0xFFFFFFFF
@@ -2481,6 +2531,9 @@ local function destroy(ctx, handle)
   release_person(ctx, handle)
 end
 
+-- For Inner Circle, which owns the people it places (inner_crew.lua).
+F.people = { alive = handle_alive, keep = keep_person, release = release_person, destroy = destroy, models = person_models, most = MAX_PERSON_MODELS }
+
 -- Keeps the list of things we made within `limit`, removing the oldest.
 local function make_room(ctx, list, limit)
   while #list >= limit do destroy(ctx, table.remove(list, 1)) end
@@ -2557,13 +2610,14 @@ function F.spawn_vehicle(ctx, p, name, variant)
   end
   return true
 end
-function F.spawn_person(ctx, p, name)
+-- at: where, or nil for close by.
+function F.spawn_person(ctx, p, name, at)
   local def = G.call(ctx, G.MODEL_LOOKUP, { G.cstr(ctx, name, 0), 0 })
   if not G.pointer_ok(def) then if F.debug then wml.log("spawn: unknown model " .. name) end return end
   make_room(ctx, F.spawned_people, MAX_SPAWNED_PEOPLE)
   local x, y, z = G.vec(p + G.P.POS)
   local angle, dist = math.random() * 2 * math.pi, 3 + math.random() * 6
-  local pos = G.floats(ctx, { x + math.cos(angle) * dist, y + 0.5, z + math.sin(angle) * dist, 0 }, 0)
+  local pos = G.floats(ctx, at and { at[1], at[2], at[3], 0 } or { x + math.cos(angle) * dist, y + 0.5, z + math.sin(angle) * dist, 0 }, 0)
   local rows = G.floats(ctx, { 1, 0, 0, 0, 1, 0, 0, 0, 1 }, 16)
   G.call(ctx, G.NUDGE_SPOT, { pos })
   local obj = G.call(ctx, G.HUMAN_CREATE, { 3, 2, def, pos, rows, 255, 0, 0 }, nil,
@@ -2682,11 +2736,37 @@ do
   G.hook(G.BULLET_RAY, function(ctx)
     local out, shooter = ctx:r(3) & 0xFFFFFFFF, ctx:r(5) & 0xFFFFFFFF
     local from, to = ctx:r(7) & 0xFFFFFFFF, ctx:r(8) & 0xFFFFFFFF
+    -- Precise Aim: your shot goes along the reticle's line, not to where the game's own auto-aim puts it
+    -- (aimed over someone's head, it went into them anyway)
+    local ray, aimed = G.precise_aim_ray, nil
+    if ray and shooter ~= 0 and shooter == read_u32(G.PLAYER) and G.pointer_ok(from) and G.pointer_ok(to) then
+      local okR, dx, dy, dz = pcall(ray)
+      if okR and dx then
+        local sx, sy, sz = read_f32(from), read_f32(from + 4), read_f32(from + 8)
+        local ex, ey, ez = read_f32(to), read_f32(to + 4), read_f32(to + 8)
+        local len = math.sqrt((ex - sx) ^ 2 + (ey - sy) ^ 2 + (ez - sz) ^ 2)
+        if len == len and len > 1 and len < 2000 then
+          write_f32(to, sx + dx * len); write_f32(to + 4, sy + dy * len); write_f32(to + 8, sz + dz * len)
+          aimed = { sx, sy, sz, dx, dy, dz }
+        end
+      end
+    end
     ctx:call_original()
-    -- Bullet trails: the shot, seen in flight (bullet_trails.lua)
-    if F.on("bullet_trails") and G.pointer_ok(from) then
-      local okB, why = pcall(F.bullet_seen, shooter, from, G.pointer_ok(out) and out or to)
-      if not okB and not F.trails_failed then F.trails_failed = true; wml.log("bullet trails: " .. tostring(why)) end
+    -- Precise Aim: the game's hit shapes are generous, so a shot just over a head or past a shoulder still
+    -- counted. A person hit only counts if the reticle's line passes through their body: below the top of
+    -- the model and within reach of its middle (F.precise_hit).
+    local hit_out = ctx:r(4) & 0xFFFFFFFF
+    if aimed and hit_out ~= 0 then
+      local hit = read_u32(hit_out)
+      if hit ~= 0 and G.pointer_ok(hit) then
+        local okH, good = pcall(F.precise_hit, hit, aimed)
+        if okH and good == false then write_u32(hit_out, 0) end
+      end
+    end
+    -- Bullet Time: the bullet, seen in flight (bullet_trails.lua)
+    local BT = (F.BT and F.BT.fx.was_on and F.BT) or package.loaded["bullet_time"]
+    if (F.on("bullet_trails") or BT and BT.fx and BT.fx.was_on) and G.pointer_ok(from) then
+      pcall(F.bullet_seen, shooter, from, G.pointer_ok(out) and out or to)
     end
     if not F.on("money_gun") or #bills >= 8 then return end
     local p = read_u32(G.PLAYER)
@@ -2697,6 +2777,29 @@ do
     last_bill = now
     bills[#bills + 1] = { read_f32(out), read_f32(out + 4), read_f32(out + 8) }
   end)
+
+  -- A shot to show while Bullet Time runs: from the gun (the game starts your own shots at the camera,
+  -- so those start from your right hand, about where the gun is) to the point it hit.
+  function F.bullet_seen(shooter, from, hit)
+    local ok, v = pcall(wml.setting, "bullet_time_bullets", 1)
+    if ok and tonumber(v) == 0 and not F.on("bullet_trails") then return end
+    local sx, sy, sz = read_f32(from), read_f32(from + 4), read_f32(from + 8)
+    local ex, ey, ez = read_f32(hit), read_f32(hit + 4), read_f32(hit + 8)
+    if ex == 0 and ey == 0 and ez == 0 then return end
+    local cx, cy, cz = read_f32(G.CAMERA + 44), read_f32(G.CAMERA + 48), read_f32(G.CAMERA + 52)
+    local skip = 0
+    local p = read_u32(G.PLAYER)
+    if shooter == p and p ~= 0 and (sx - cx) ^ 2 + (sy - cy) ^ 2 + (sz - cz) ^ 2 < 2.5 * 2.5 then
+      local px, py, pz = G.vec(p + G.P.POS)
+      local rx, rz = read_f32(G.CAMERA + 80), read_f32(G.CAMERA + 88)
+      sx, sy, sz = px + rx * .25, py + 1.3, pz + rz * .25
+      skip = .5
+    elseif shooter ~= p then
+      -- someone else's: only near enough to see
+      if (sx - cx) ^ 2 + (sy - cy) ^ 2 + (sz - cz) ^ 2 > 70 * 70 then return end
+    end
+    require("bullet_trails").shot(sx, sy, sz, ex, ey, ez, skip)
+  end
 
   function F.drops_update(ctx, p)
     if #drops == 0 and #bills == 0 then return end
@@ -2801,9 +2904,9 @@ function F.faster_guns(on)
   end
 end
 
--- Harder hits: every weapon's Ragdoll_Force_Shoot (+304) times three while
--- on, put back off. The game uses it for the shot that kills.
-local force_saved = nil
+-- Harder hits: every gun's Ragdoll_Force_Shoot (+304), the shove from the shot that kills, three
+-- times over while on. bullet_force.lua owns that field (and the object knock at +308), so it's
+-- told and puts the game's own back when off.
 function F.harder_hits(on)
   -- (bullet_force.lua owns the field when it's there: it puts Heavy knockback on top of its own push)
   if not F.mod("bullet_force").stub then F.mod("bullet_force").heavy(on) return end
@@ -2901,7 +3004,7 @@ function F.update_slap(ctx, p, on)
   end
 end
 
--- D-pad taunts the way multiplayer does them (D-pad taunts: Multiplayer style). In
+-- D-pad taunts the way multiplayer does them (D-Pad set to Taunts). In
 -- multiplayer the game reads D-pad down, left and right as Taunt 1, 2 and
 -- 3 (0x8216A038) and plays that action straight on top of what you're
 -- doing - no stop, no lock - unless a melee move is running; holding the
@@ -2917,12 +3020,10 @@ F.taunt_prev = 0
 -- (from the controller hook: the buttons the game shouldn't see)
 function F.pad_take(buttons, lt)
   local hide = 0
-  if F.enabled and F.items.dpad_taunts and F.items.dpad_taunts.v == 4 and G.player() ~= 0 and not F.model.name and not F_menu_open then
-    -- (Weapon switch on the D-pad keeps left and right for weapons)
-    local switching = F.on("weapon_switch") and F.items.weapon_dpad.v == 1
+  if F.enabled and F.items.weapon_dpad.v == 2 and G.player() ~= 0 and not F.model.name and not F_menu_open then
     for bit in pairs(F.TAUNTS) do
       -- (Heal on D-pad down keeps down for the heal)
-      if (buttons & bit) ~= 0 and not (bit == 0x2 and F.on("dpad_heal")) and not (bit ~= 0x2 and switching) then
+      if (buttons & bit) ~= 0 and not (bit == 0x2 and F.on("dpad_heal")) then
         hide = hide | bit
         if (F.taunt_prev & bit) == 0 then F.taunt_pending = bit end
       end
@@ -2994,7 +3095,88 @@ function F.car_grip(v)
     if own > 0 or own < -1000 then return end
     grip = { v = v, handle = read_u32(v + 68), addr = addr, own = own }
   end
-  if read_f32(addr) ~= grip.own - 5 then write_f32(addr, grip.own - 5) end
+  local want = grip.own - 5 - (F.bt_grip_extra or 0)
+  if read_f32(addr) ~= want then write_f32(addr, want) end
+end
+
+-- Bullet Time at the wheel, like Franklin's driving ability in GTA V: while the slow motion runs in a
+-- car, the car holds the road harder (bullet_time_drive_grip m/s^2 more downforce, on top of Extra Car
+-- Grip) and can go faster (bullet_time_drive_speed mph more top speed, on top of Extra Top Speed),
+-- eased in and out with it; the car's own values come back when it ends or you get out.
+do   -- (its own block: this file's main chunk is at Lua's 200-local limit)
+local drive = nil
+local function drive_setting(name, default, lo, hi)
+  local ok, v = pcall(wml.setting, name, default)
+  v = ok and tonumber(v) or default
+  return math.max(lo, math.min(hi, v))
+end
+-- Does the line (start, direction) pass through a person's body? Their model's bounds (+244 top, +256
+-- bottom, metres from the feet) give the height; the middle of them is their position. nil when the
+-- bounds don't read sane (the game's own hit stands).
+F.PRECISE_REACH, F.PRECISE_OVER = .42, .03
+function F.precise_hit(h, a)
+  local px, py, pz = read_f32(h + 20), read_f32(h + 24), read_f32(h + 28)
+  local top, bottom = read_f32(h + 244), read_f32(h + 256)
+  if not (px == px and py == py and pz == pz and top == top and bottom == bottom) then return nil end
+  local tall = top - bottom
+  if not (tall > 1.0 and tall < 2.6 and bottom > -1.5 and bottom < .6) then return nil end
+  local sx, sy, sz, dx, dy, dz = a[1], a[2], a[3], a[4], a[5], a[6]
+  local hh = dx * dx + dz * dz
+  if hh < 1e-4 then return nil end
+  local t = ((px - sx) * dx + (pz - sz) * dz) / hh
+  if t <= 0 then return nil end
+  local y = sy + dy * t
+  local ex, ez = sx + dx * t - px, sz + dz * t - pz
+  if y > py + top + F.PRECISE_OVER then return false end
+  if y < py + bottom - .1 then return false end
+  if math.sqrt(ex * ex + ez * ez) > F.PRECISE_REACH then return false end
+  return true
+end
+function F.bt_drive(p)
+  local BT = (F.BT and F.BT.fx.was_on and F.BT) or package.loaded.bullet_time
+  local k = (type(BT) == "table" and BT.fx and BT.fx.was_on) and (BT.fx.s or 0) or 0
+  local v = (p and p ~= 0 and k > .01) and G.vehicle_object(p) or nil
+  if v == 0 then v = nil end
+  if type(BT) == "table" then BT.in_car = (p and p ~= 0 and G.vehicle_object(p) or 0) ~= 0 end
+  local flag = G.ENGINE_FLAG_EXTRA_SPEED
+  local function extra_mph() return F.items.max_speed and F.items.max_speed.v or 0 end
+  if drive and (drive.v ~= v or not G.vehicle_alive(drive.v, drive.handle)) then
+    F.bt_grip_extra, F.bt_speed_extra = 0, 0
+    if G.vehicle_alive(drive.v, drive.handle) then
+      if drive.addr and not (grip and grip.addr == drive.addr) then write_f32(drive.addr, drive.own) end
+      local e = G.engine_object(drive.v)
+      if e then
+        write_f32(e + G.ENGINE.EXTRA_TOP_SPEED, extra_mph() * G.MPH_TO_MS)
+        if extra_mph() <= 0 and not drive.had_flag then write_u8(e + G.ENGINE.FLAGS, read_u8(e + G.ENGINE.FLAGS) & ~flag & 0xFF) end
+      end
+    end
+    drive = nil
+  end
+  if not v then return end
+  if not drive then
+    local addr = downforce_addr(v)
+    local own = addr and read_f32(addr)
+    if grip and grip.addr == addr then own = grip.own end
+    if not own or own > 0 or own < -1000 then addr = nil end
+    local e = G.engine_object(v)
+    drive = { v = v, handle = read_u32(v + 68), addr = addr, own = own,
+      had_flag = e and (read_u8(e + G.ENGINE.FLAGS) & flag) ~= 0 or false }
+  end
+  -- 2.6.106: the car is let lighter, not pressed down (extra downforce bottomed the springs out and it
+  -- scraped): a negative bullet_time_drive_grip takes downforce away, never past a third of the car's own,
+  -- so it slides more and turns more freely; the extra top speed keeps it quick.
+  F.bt_grip_extra = drive_setting("bullet_time_drive_grip", -6, -30, 60) * k
+  F.bt_speed_extra = drive_setting("bullet_time_drive_speed", 30, 0, 150) * k
+  if drive.addr and not (grip and grip.addr == drive.addr) then
+    write_f32(drive.addr, math.min(drive.own / 3, drive.own - F.bt_grip_extra))
+  end
+  local e = G.engine_object(v)
+  if e then
+    write_f32(e + G.ENGINE.EXTRA_TOP_SPEED, (extra_mph() + F.bt_speed_extra) * G.MPH_TO_MS)
+    local flags = read_u8(e + G.ENGINE.FLAGS)
+    if (flags & flag) == 0 then write_u8(e + G.ENGINE.FLAGS, flags | flag) end
+  end
+end
 end
 
 -- Health multiplier: the player's maximum health (+1908) times the
@@ -3118,48 +3300,58 @@ end
 
 -- ------------------------------------------------------------- nitrous
 --
--- patch.lua gives every car nitrous in the vehicle table (Nitro_Capable)
--- only when the game starts with Nitrous in every vehicle on (saved tweak
--- or mod.ini, read the same way here). Switched off after that, nitrous is
--- refused where the game turns it on: set_nitro(vehicle, on) (0x8253FE38),
--- which the driving code calls every frame the button is held. Cancelling
--- the engine's flag (+380) afterwards wasn't enough: the push ran each frame
--- before it, and the flames and sound stayed on. Cars that had nitrous in
--- the game keep it: the vehicle record is at vehicle+50324, its name at +96.
-F.NITRO_ORIGINAL = { sp_derbycar01 = true, sp_derbycar02 = true, truck_2dr_semi02 = true }
-do
-  local saved
-  local f = io.open(wml.mod_folder .. "/saved_tweaks.ini", "r")
-  if f then
-    for line in f:lines() do
-      local k, v = line:match("^%s*([%w_]+)%s*=%s*(.-)%s*$")
-      if k == "nitro_all" and not line:match("^%s*;") then saved = v == "true" end
-    end
-    f:close()
-  end
-  if saved == nil then saved = S("vehicle_nitrous_everywhere", false) == true end
-  F.nitro_patched = saved
+-- patch.lua gives every car nitrous in the vehicle table at start. With
+-- the toggle off, a boost on your car is cancelled straight away (the
+-- engine applies nitrous while engine+380 is 1), except on the cars that
+-- had nitrous in the game: the vehicle record is at vehicle+50324, its
+-- name at +96.
+local NITRO_ORIGINAL = { sp_derbycar01 = true, sp_derbycar02 = true, truck_2dr_semi02 = true }
+local nitro_cache = {}
+-- Nitrous that was bought at Rim Jobs is the player's own: never cancelled.  (Option 0 of its slot is the bottle; without the part the slot is empty.)
+local function nitro_bought(v)
+  local ok, fit = pcall(function() return require("inner_garage").read(G, read_u32, v) end)
+  return ok and fit and fit.nitrous == 0
 end
-F.nitro_cache = {}
-function F.nitro_original(v)
+local function nitro_refused(v)
+  if F.on("nitro_all") then return false end
   local info = read_u32(v + 50324)
-  if not G.pointer_ok(info) then return true end   -- (unknown: leave it to the game)
-  local original = F.nitro_cache[info]
+  local original = nitro_cache[info]
   if original == nil then
     local chars, np = {}, info + 96
     for k = 0, 23 do local c = read_u8(np + k) if c == 0 then break end chars[#chars + 1] = string.char(c) end
-    original = F.NITRO_ORIGINAL[table.concat(chars):lower()] or false
-    F.nitro_cache[info] = original
+    original = NITRO_ORIGINAL[table.concat(chars):lower()] or false
+    nitro_cache[info] = original
   end
-  return original
+  return not original and not nitro_bought(v)
 end
-if F.nitro_patched then
-  G.hook(G.VEHICLE_NITRO, function(ctx)
-    local v, on = ctx:r(3) & 0xFFFFFFFF, ctx:r(4) & 0xFF
-    if on ~= 0 and not F.on("nitro_all") and G.pointer_ok(v) and not F.nitro_original(v) then return end
-    ctx:call_original()
-  end)
+-- Refused before it starts, so the flames and the sound never begin.
+G.hook(G.VEHICLE_NITRO, function(ctx)
+  local v, on = ctx:r(3) & 0xFFFFFFFF, ctx:r(4) & 0xFF
+  local p = read_u32(G.PLAYER)
+  if on ~= 0 and p ~= 0 and G.pointer_ok(v) and G.vehicle_object(p) == v and nitro_refused(v) then ctx:set_r(4, 0) end
+  ctx:call_original()
+end)
+-- One that is running anyway is stopped by the game itself. Writing the flag back alone left the
+-- flames on the car for good, because the game's own stop does nothing once the flag is 0.
+function F.limit_nitro(ctx, p)
+  local v = G.vehicle_object(p)
+  local e = v and G.engine_object(v)
+  if e and read_u8(e + 380) == 1 and nitro_refused(v) then G.call(ctx, G.VEHICLE_NITRO, { v, 0 }) end
 end
+
+-- The game's own rumble events for the player: running somebody over, and hitting something with the car.
+-- They are counted for the Inner Circle rides, and they also come when the car takes no damage.
+-- (0x827D8130: 264 bytes an event, its number at +260; vehicular_homicide, vehicle_crash, vehicle_big_crash.)
+F.player_events = { hurt = 0, crash = 0 }
+G.hook(0x8213A290, function(ctx)
+  local id = ctx:r(3) & 0xFFFFFFFF
+  if id ~= read_u32(0x827D8234) then
+    local n = F.player_events
+    if id == read_u32(0x827D8A74) then n.hurt = n.hurt + 1
+    elseif id == read_u32(0x827D854C) or id == read_u32(0x827D8654) then n.crash = n.crash + 1 end
+  end
+  ctx:call_original()
+end)
 
 -- ------------------------------------------------------------- repeat action
 -- An emote action repeats after its animation track ends, with Repeat
@@ -3175,6 +3367,8 @@ function F.loop_action(ctx, p)
   -- Actions have their own track at +760; +576 is the locomotion state and
   -- need never equal 227 + action. Watching it restarted actions every 10 ticks.
   if ap ~= 0 and G.call(ctx, G.ANIM_TRACK_DONE, { ap, read_u32(p + 760) }) == 0 then L.ended = nil return end
+  -- (played once: let go as it ends, never started over)
+  if L.once then F.release_player(ctx, p, true) return end
   L.ended = L.ended or F.tick
   local pause = F.on("repeat_action") and math.floor(F.items.repeat_every.v * 50) or 0
   if F.tick - L.ended >= pause then
@@ -3205,7 +3399,20 @@ local look_set = false
 -- The loader's look: the filter's, with Bloom's strength on top (a neutral
 -- look when only Bloom is on); cleared when neither is.
 F.NEUTRAL_LOOK = { 0, 0, 0.8, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0 }
+-- (what the look is without Bullet Time, for bullet_time.lua to lay its curve over)
+function F.base_look()
+  local bloom = F.enabled and F.items.bloom and F.items.bloom.v or 0
+  local base = F.filter and F.filter[5]
+  if not base and bloom <= 0 then return nil end
+  local look = {}
+  for i, v in ipairs(base or F.NEUTRAL_LOOK) do look[i] = v end
+  if bloom > 0 then look[2] = bloom; look[3] = math.min(look[3], 0.7) end
+  return look
+end
 function F.push_look()
+  -- (while Bullet Time runs it owns the look; it calls this when it ends)
+  local BT = (F.BT and F.BT.fx.was_on and F.BT) or package.loaded.bullet_time
+  if type(BT) == "table" and BT.look_on then return true end
   local bloom = F.enabled and F.items.bloom and F.items.bloom.v or 0
   local base = F.filter and F.filter[5]
   if not base and bloom <= 0 then
@@ -3241,6 +3448,9 @@ end
 function F.apply_filter()
   local f = F.filter
   if not f or G.in_cutscene() then return end
+  -- (Bullet Time grades the picture while it runs; both writing each update made the colour flicker)
+  local BT = (F.BT and F.BT.fx.was_on and F.BT) or package.loaded.bullet_time
+  if type(BT) == "table" and BT.fx and (BT.fx.s or 0) > .003 then return end
   write_f32(G.VAR.SATURATION, f[3])
   write_f32(G.TINT, f[4][1]); write_f32(G.TINT + 4, f[4][2]); write_f32(G.TINT + 8, f[4][3])
 end
@@ -3907,7 +4117,9 @@ function F.lock_player(h)
 end
 
 -- Ends any pose, repeat or action on the player and gives the controls back.
-function F.release_player(ctx, p)
+-- soft: the animation playing isn't stopped (no ANIM_STOP / ANIM_RESET snap); the game blends from it into the
+-- player's own state as it ends (the Slim Jim's take going straight into the player's stance and the get-in).
+function F.release_player(ctx, p, soft)
   F.posing, F.repeating, F.release_at, F.looping = nil, nil, nil, nil
   F.end_emote_set(p)
   if p == 0 or (lock_saved and (lock_saved.h ~= p or lock_saved.handle ~= read_u32(p + 68)
@@ -3919,7 +4131,7 @@ function F.release_player(ctx, p)
   local owner = read_u32(p + G.ANIM_OWNER)
   local player_anim = G.pointer_ok(owner) and read_u32(owner + 3592) or 0
   F.free_held_tracks(ctx)
-  if player_anim ~= 0 then
+  if player_anim ~= 0 and not soft then
     G.call(ctx, G.ANIM_STOP, { player_anim })
     G.call(ctx, G.ANIM_RESET, { player_anim, 0 })
   end
@@ -5661,11 +5873,11 @@ end
 -- adds sliders to a set moves every later one along: Saints Reborn character puts 11 at the end of
 -- Body, so the 68th was Body Type, not Hair. So they're matched by set and by place in it, the sets
 -- in the order they come. If the sets don't match up, nothing is written rather than the wrong one.
-local slider_map = { count = -1 }
-local function slider_info(n)
+F.slider_map = { count = -1 }
+function F.slider_info(n)
   local count = read_u32(G.MORPH_COUNT)
-  if count ~= slider_map.count then
-    slider_map = { count = count }
+  if count ~= F.slider_map.count then
+    F.slider_map = { count = count }
     if count > 0 and count <= 128 then
       local order, rows = {}, {}
       for i = 0, count - 1 do
@@ -5680,22 +5892,22 @@ local function slider_info(n)
       if sets == #order then
         for m, s in ipairs(CUSTOM.sliders) do
           rank[s[1]] = (rank[s[1]] or 0) + 1
-          slider_map[m] = rows[order[which[s[1]]]][rank[s[1]]]
+          F.slider_map[m] = rows[order[which[s[1]]]][rank[s[1]]]
         end
       elseif count == #CUSTOM.sliders then
-        for m in ipairs(CUSTOM.sliders) do slider_map[m] = m - 1 end
+        for m in ipairs(CUSTOM.sliders) do F.slider_map[m] = m - 1 end
       end
       local hair
-      for m, s in ipairs(CUSTOM.sliders) do if s[1] == "Hair" then hair = slider_map[m] end end
+      for m, s in ipairs(CUSTOM.sliders) do if s[1] == "Hair" then hair = F.slider_map[m] end end
       wml.log(string.format("sliders: %d in the game (%d sets), %d in the menu; Hair Length is the game's %s",
         count, #order, #CUSTOM.sliders, hair and tostring(hair + 1) or "- (not matched)"))
     end
   end
-  return slider_map[n]
+  return F.slider_map[n]
 end
 local function slider_addr(p, n)
   local record = record_of(p)
-  local i = slider_info(n)
+  local i = F.slider_info(n)
   if not record or not i then return nil end
   local index = read_u32(G.MORPHS + i * 36 + 24)
   local sliders = read_u32(record + 4)
@@ -6098,6 +6310,32 @@ local function preset_entries(kind)
   for _, cat in ipairs(PRESET_CATS[kind]) do for _, e in ipairs(CUSTOM.items[cat] or {}) do list[#list + 1] = e end end
   return list
 end
+-- Explicit developer inspection only. Return plain names, never guest handles.
+function F.inner_worn(ctx,p)
+  if p==0 or p~=G.player() or not record_of(p) then return end
+  local list=worn(p)
+  if #list==0 then return end
+  local result={}
+  for _,category in ipairs({"Hair","Hat","Coat","Overshirt","Special T-Shirts","Undershirt","Pants","Shoes"}) do
+    local entries=set_of(ctx,CUSTOM.items[category] or {})
+    for _,piece in ipairs(list) do
+      local entry=entries[piece.item]
+      if entry and G.pointer_ok(piece.variant) and G.pointer_ok(piece.mesh) then
+        local variant=cstring(read_u32(piece.variant+4),64)
+        local mesh=cstring(read_u32(piece.mesh+4),64)
+        if variant and mesh then
+          local tone
+          if category=="Hair" then
+            local index=colour_now(record_of(p),piece.slot)
+            if index then tone=CUSTOM.hair_colours[index] end
+          end
+          result[category]={id=entry[1].."/"..mesh,variant=variant,tone=tone}
+        end
+      end
+    end
+  end
+  if next(result) then return result end
+end
 local function capture(ctx, p, kind)
   local pr = { sliders = {}, pieces = {}, colours = {} }
   local set = set_of(ctx, preset_entries(kind))
@@ -6152,6 +6390,13 @@ local function apply_preset(ctx, p, kind, pr, preview)
   for hk, c in pairs(pr.colours) do
     F.hair_colour[hk] = c
     put_colour(ctx, p, set_of(ctx, CUSTOM.items[hk] or {}), c)
+  end
+  -- Native wardrobe confirmation at 823141F4. NPC observation at
+  -- 820E6BA4 compares this deadline with the game's calendar.
+  if kind=='outfit' and not preview and p~=0 and p==G.player() then
+    for i=0,12,4 do write_u32(p+3992+i,read_u32(0x82B2EF30+i)) end
+    G.call(ctx,0x821FCA18,{p+3992,5})
+    F.outfit_refresh={owner=read_u32(p+68),at=F.tick+30}
   end
   return nil
 end
@@ -6234,7 +6479,7 @@ function F.style_refresh(ctx, p) end
 -- Voices: every gang's, for your character: their lines, grunts and
 -- screams (falling, on fire); only being out of breath (situation 73) stays
 -- your own race's voice. None leaves your own sounds. Remembered in
--- player_voice.txt and given back after loading and respawning; only while
+-- the matching save profile and given back after loading and respawning; only while
 -- you're yourself. By the game's races (its creator's names), men then women; each race's
 -- voices numbered across the gangs that have them: Vice Kings, Los
 -- Carnales, Rollerz, then the Saints.
@@ -6255,16 +6500,7 @@ for _, sex in ipairs({ "M", "F" }) do
   end
 end
 F.VOICE_LIST = VOICE_LIST
-local VOICE_FILE = wml.mod_folder .. "/player_voice.txt"
 F.voice = { want = nil, own = nil, own_ptr = nil }
-do
-  local file = io.open(VOICE_FILE, "rb")
-  if file then
-    local name = (file:read("*a") or ""):match("^%s*([%w_]+)")
-    file:close()
-    if name and name ~= "own" then F.voice.want = name end
-  end
-end
 local function persona_name(p) return cstring(read_u32(p + G.PERSONA_NOW), 24) or "" end
 -- Your own voice (SP_BMPLAYER ...), remembered the first time it's seen.
 local function remember_own(p)
@@ -6338,12 +6574,10 @@ function F.set_voice(ctx, p, name, off)
   if off or not name then
     Vo.want = nil
     if Vo.own and p ~= 0 and not F.model.name then apply_voice(ctx, Vo.own, false) end
-    local file = io.open(VOICE_FILE, "wb"); if file then file:write("own\n"); file:close() end
     return "Voice: None"
   end
   Vo.want = name
   apply_voice(ctx, name, false)
-  local file = io.open(VOICE_FILE, "wb"); if file then file:write(name .. "\n"); file:close() end
   for _, v in ipairs(VOICE_LIST) do if v[1] == name then return "Voice: " .. v[2] end end
   return "Voice changed"
 end
@@ -6494,7 +6728,7 @@ end)()
 -- Voice reactions (voice_react.lua): lines in your voice for what happens to
 -- you, as often as Character Dialogue says (Off: never).
 F.REACT = require("voice_react")
-F.REACT.enabled = function() return F.on("voice_reactions") and (F.items.line_rate and F.items.line_rate.v or 3) ~= 1 end
+F.REACT.enabled = function() return F.enabled and (F.items.line_rate and F.items.line_rate.v or 3) ~= 1 end
 F.REACT.rate = function() return ({ 0, 0.5, 1, 1.6 })[F.items.line_rate and F.items.line_rate.v or 3] or 1 end
 F.REACT.has_line = function(n) local p = G.player() return p ~= 0 and n ~= nil and F.has_voice_line(p, n) end
 -- People near you (the bump flag): every human object within r metres.
@@ -7163,6 +7397,8 @@ local function apply_head(obj, ctx)
   local picture
   if coop_partner(obj) then
     picture = "recruit_coop_player"
+  elseif def_name(read_u32(obj + G.HUMAN_DEF)):lower() == "ts_a_f_lin" and bitmap(ctx, "recruit_story_lin") then
+    picture = "recruit_story_lin"   -- the game only has a head for her zombie
   else
     -- Gang members get their gang's head, everyone else a No Render head
     -- (all added to the HUD sheets by patch.lua), hers or his. A gang member
@@ -7192,7 +7428,10 @@ function F.fix_guard_heads(ctx)
     local h = read_u32(G.FOLLOWER_SLOTS + i * G.FOLLOWER_SLOT_SIZE + 188)
     local index = h & 0xFFFF
     local obj = (h ~= 0 and index < 4096) and read_u32(G.OBJECTS + 12 + index * 16) or 0
-    if obj ~= 0 and read_u32(obj + 68) == h and read_u32(obj + 72) == 1 then apply_head(obj, ctx) end
+    if obj ~= 0 and read_u32(obj + 68) == h and read_u32(obj + 72) == 1 then
+      require("own_voice").keep(G, obj)
+      apply_head(obj, ctx)
+    end
   end
   for i = #F.guard_heads, 1, -1 do
     local h = F.guard_heads[i]
@@ -7385,6 +7624,32 @@ local function emote_sets(kind, name)
     for _, e in ipairs(g[2]) do if e[1]:lower() == name:lower() then return e[3] end end
   end
 end
+-- Phone calls use a single normal action. Do not stop locomotion, take a
+-- movement lock or loop the answer animation. Restore only our borrowed set.
+function F.answer_handset(ctx,p)
+  if p==0 or F.emote_set or F.posing or F.repeating or F.looping or F.release_at
+      or not G.playing(p) or G.vehicle_object(p) or G.in_cutscene() or G.screen_up()
+      or read_f32(p+G.P.HEALTH)<=0 then return false end
+  local name="cell phone answer"
+  local n=F.action_number(ctx,name)
+  if not n then return false end
+  local list,prop=candidates(ctx,p,name,emote_sets("action",name))
+  local owner=read_u32(p+G.ANIM_OWNER)
+  if not G.pointer_ok(owner) then return false end
+  local saved=read_u32(owner+G.OWNER_SET)
+  local selected
+  local ok,played=pcall(function()
+    if not borrow_set(ctx,p,name,true,list,prop) then return false end
+    selected=read_u32(owner+G.OWNER_SET)
+    return (G.call(ctx,G.ACTION_PLAY,{p,n,0,1,0,0,0,0xFFFFFFFF},{0.0,1.0,-1.0}) & 255)~=0
+  end)
+  if read_u32(p+G.ANIM_OWNER)==owner and (not selected or read_u32(owner+G.OWNER_SET)==selected) and read_u32(owner+G.OWNER_SET)~=saved then
+    write_u32(owner+G.OWNER_SET,saved)
+  end
+  F.emote_set=nil
+  if not ok then error(played,0) end
+  return played
+end
 -- Plays an emote: through the set that has it (its prop with it), else its
 -- animation file straight from memory; says why when neither can.
 function F.emote(ctx, p, kind, name, shown, sets)
@@ -7529,7 +7794,7 @@ function F.kill_self(ctx, p)
 end
 -- Kill Everyone: every person near you but you and your homies, as if you'd
 -- killed them (-1: dead at once).
-function F.kill_everyone(ctx, p, mode)
+function F.kill_everyone(ctx, p,mode)
   local spare = { [read_u32(p + 68)] = true }
   for i = 0, math.min(read_u32(G.FOLLOWER_COUNT), 16) - 1 do
     spare[read_u32(G.FOLLOWER_SLOTS + i * G.FOLLOWER_SLOT_SIZE + 188)] = true
@@ -7540,7 +7805,7 @@ function F.kill_everyone(ctx, p, mode)
     if not G.pointer_ok(h) then break end
     -- story characters (SP_ voice personas: mission people like Julius, Lin, Troy) are never killed
     local story = (cstring(read_u32(h + G.PERSONA_NOW), 24) or ""):find("^SP_") ~= nil
-    if not spare[read_u32(h + 68)] and not story and read_u32(h + G.P.TYPE) == 1 and read_f32(h + G.P.HEALTH) > 0 then victims[#victims + 1] = h end
+    if not spare[read_u32(h + 68)] and (mode or not story) and read_u32(h + G.P.TYPE) == 1 and read_f32(h + G.P.HEALTH) > 0 then victims[#victims + 1] = h end
     h = read_u32(h + G.HUMAN_NEXT)
     if h == read_u32(G.HUMAN_LIST) then break end
   end
@@ -7559,6 +7824,106 @@ function F.kill_everyone(ctx, p, mode)
     n = n + 1
   end
   return n > 0 and string.format("%d killed", n) or "Nobody around"
+end
+
+-- Resolve each handle again after streaming or an explosion.
+function F.live_object(h,kind)
+  if not h or h==0 or (h&65535)>=4096 then return end
+  local v=read_u32(G.OBJECTS+12+(h&65535)*16)
+  if G.pointer_ok(v) and read_u32(v+68)==h and read_u32(v+72)==kind then return v end
+end
+function F.is_crew(v)
+  local handle=read_u32(v+68)
+  for i=0,math.min(read_u32(G.FOLLOWER_COUNT),16)-1 do
+    if read_u32(G.FOLLOWER_SLOTS+i*G.FOLLOWER_SLOT_SIZE+188)==handle then return true end
+  end
+  return false
+end
+-- A follower within r metres of v (Explode Everyone leaves those targets out: a grenade's splash
+-- would catch the homie too).
+function F.crew_near(v,r)
+  local x,_,z=G.vec(v+G.P.POS)
+  for i=0,math.min(read_u32(G.FOLLOWER_COUNT),16)-1 do
+    local f=F.live_object(read_u32(G.FOLLOWER_SLOTS+i*G.FOLLOWER_SLOT_SIZE+188),1)
+    if f then
+      local a,_,c=G.vec(f+G.P.POS)
+      if (a-x)^2+(c-z)^2<r*r then return true end
+    end
+  end
+  return false
+end
+function F.update_flames(ctx,p)
+  if F.outfit_refresh and F.tick>=F.outfit_refresh.at then
+    local r=F.outfit_refresh
+    F.outfit_refresh=nil
+    if p~=0 and r.owner==read_u32(p+68) then
+      for i=0,12,4 do write_u32(p+3992+i,read_u32(0x82B2EF30+i)) end
+      G.call(ctx,0x821FCA18,{p+3992,5})
+    end
+  end
+  local active=p~=0 and not G.in_cutscene() and not G.in_front_end() and read_f32(p+G.P.HEALTH)>0
+  local ghost=active and F.on('ghost_rider')
+  if not active then F.crowd_fx=nil end
+  if F.flames and (not ghost or F.flames.owner~=read_u32(p+68)) then
+    for _,h in ipairs(F.flames) do
+      local fx=F.live_object(h,6)
+      if fx then G.call(ctx,0x82178B90,{fx,0}) end
+    end
+    F.flames=nil
+  end
+  if not active or G.screen_up() then return end
+  for batch=1,8 do
+    local q=F.crowd_fx
+    if not q or #q.targets==0 then F.crowd_fx=nil;break end
+    local v=F.live_object(table.remove(q.targets),1)
+    if #q.targets==0 then F.crowd_fx=nil end
+    if v and v~=p and not F.is_crew(v) and not F.crew_near(v,7) and read_f32(v+G.P.HEALTH)>0 then
+      if q.mode=='burn' then
+        local lit=G.call(ctx,G.IGNITE,{v,0,p,0},5)
+        if (lit&255)~=0 and read_u32(v+508)==9 then G.call(ctx,0x8257C400,{v,19}) end
+      elseif not F.crew_near(v,7) then
+        local def=G.call(ctx,G.EXPLOSION_DEF,{G.cstr(ctx,'Grenade',0)})
+        if G.pointer_ok(def) then G.call(ctx,G.EXPLOSION,{def,p,0,v+32,v+G.P.POS,0,0,0},nil,
+          {{84,4,0},{92,4,0},{103,1,0},{111,1,0}}) end
+      end
+    end
+  end
+  if not ghost or F.tick%4~=0 then return end
+  -- Visual attachments from 8245E818, without entering the burn state.
+  local owner=read_u32(p+68)
+  local body=read_u32(p+568)
+  local rig=G.pointer_ok(body) and read_u32(body+3592)
+  if G.pointer_ok(body) and G.pointer_ok(rig) and owner~=0 then
+    F.flames=F.flames or {owner=owner,0,0,0}
+    for i,name in ipairs({0x8203F16C,0x8203F154,0x8203CFE8}) do
+      local idx=read_u32(0x827ACE88+4*(i-1))
+      if not F.live_object(F.flames[i],6) and idx<read_u32(0x8370D664) and idx<4096 then
+        local def=0x829CE4E8+52*idx
+        local bone=G.call(ctx,0x826F6688,{rig,name})
+        if bone<1024 and read_u32(def+44)~=0 then
+          local fx=G.call(ctx,0x82177F08,{def,owner,bone,0,0,255,0})
+          if G.pointer_ok(fx) and read_u32(fx+72)==6 then
+            F.flames[i]=read_u32(fx+68)
+            write_u8(fx+876,0)
+            G.call(ctx,0x82178890,{fx,3,1,0},5)
+          end
+        end
+      end
+    end
+  end
+  local x,y,z=G.vec(p+G.P.POS)
+  local head=read_u32(G.HUMAN_LIST)
+  local v=head
+  for i=1,300 do
+    if not G.pointer_ok(v) then break end
+    local nextv=read_u32(v+G.HUMAN_NEXT)
+    if v~=p and read_u32(v+72)==1 and not F.is_crew(v) and read_f32(v+G.P.HEALTH)>0 and (read_u32(v+216)&G.BURNING)==0 then
+      local a,b,c=G.vec(v+G.P.POS)
+      if (x-a)^2+(z-c)^2<1 and math.abs(y-b)<1.5 then G.call(ctx,G.IGNITE,{v,0,p,0},5) end
+    end
+    v=nextv
+    if v==head then break end
+  end
 end
 
 -- Unlock all music: every song the music store has becomes yours, for
@@ -7587,7 +7952,8 @@ function F.unlock_collectibles(ctx, p)
   G.call(ctx, G.STAT_ADD, { G.STAT_CDS, buf })
   write_u32(p + G.P_CDS, G.CD_MAX)
   for k = 1, 6 do
-    G.call(ctx, G.UNLOCK, { G.call(ctx, G.UNLOCK_HASH, { G.cstr(ctx, "cd_collectible" .. k, 0), 0 }) })
+    local hash = G.call(ctx, G.UNLOCK_HASH, { G.cstr(ctx, "cd_collectible" .. k, 0), 0 })
+    G.call(ctx, G.UNLOCK, { hash })
   end
   return "All 60 CDs found: every bonus song unlocked"
 end
@@ -7715,7 +8081,8 @@ local function guard_place(p)
   return x - fx / len * 1.5 + fz / len * 2 * side, y + 0.5, z - fz / len * 1.5 - fx / len * 2 * side
 end
 
-function F.spawn_guard(ctx, p, g)
+-- at (optional): {x, y, z, yaw}. They are made there and asked to join later, by whoever wanted them there: returns the handle.
+function F.spawn_guard(ctx, p, g, at)
   local def = G.call(ctx, G.MODEL_LOOKUP, { G.cstr(ctx, g[1], 0), 0 })
   if not G.pointer_ok(def) then wml.log("bodyguard: unknown model " .. g[1]) return end
   -- A new kind of person needs a model slot: spawned people go first, and
@@ -7737,8 +8104,13 @@ function F.spawn_guard(ctx, p, g)
     return
   end
   local x, y, z = guard_place(p)
+  local s, c = 0, 1
+  if at then
+    x, y, z = at[1], at[2] + 0.1, at[3]
+    s, c = math.sin(at[4] or 0), math.cos(at[4] or 0)
+  end
   local pos = G.floats(ctx, { x, y, z, 0 }, 0)
-  local rows = G.floats(ctx, { 1, 0, 0, 0, 1, 0, 0, 0, 1 }, 16)
+  local rows = G.floats(ctx, { c, 0, -s, 0, 1, 0, s, 0, c }, 16)
   G.call(ctx, G.NUDGE_SPOT, { pos })
   local stack = { { 84, 4, 0 }, { 94, 2, 8 }, { 103, 1, 0 } }
   local obj = G.call(ctx, G.HUMAN_CREATE, { 0, 2, def, pos, rows, 255, 0, 0 }, nil, stack)
@@ -7760,6 +8132,7 @@ function F.spawn_guard(ctx, p, g)
   local max = read_u32(obj + G.P.HEALTH_MAX)
   if max > 0 and max < 100000 then write_u32(obj + G.P.HEALTH_MAX, max * 3); write_f32(obj + G.P.HEALTH, max * 3) end
   write_u8(obj + 3697, read_u8(obj + 3697) | 0x40)
+  if at then return read_u32(obj + 68) end
   F.guards_joining[#F.guards_joining + 1] = { handle = read_u32(obj + 68), tries = 0, name = g[2] }
   if F.debug then wml.log(string.format("bodyguard: %s created (object %08X, team %d)", g[2], obj, team)) end
 end
@@ -7783,11 +8156,11 @@ function F.join_guards(ctx, p)
         if slot ~= 0xFFFFFFFF then G.call(ctx, G.HUD_ADD, { obj }) end
         F.guard_heads[#F.guard_heads + 1] = j.handle
         F.apply_head(obj, ctx)
-        G.hud(j.name .. " is with you")
+        if not j.quiet then G.hud(j.name .. " is with you") end
         if F.debug then wml.log("bodyguard: " .. j.name .. " joined after " .. j.tries .. " updates") end
         table.remove(F.guards_joining, i)
       elseif j.tries > 150 then
-        G.hud(j.name .. " couldn't join your party")
+        if not j.quiet then G.hud(j.name .. " couldn't join your party") end
         table.remove(F.guards_joining, i)
       end
     end
@@ -7927,8 +8300,11 @@ G.hook(G.NOTORIETY_METER, function(ctx)
   local icon_was, logo = read_u32(icons), read_u32(G.SAINTS_ICON)   -- the small fleur-de-lis
   if logo ~= MASK and logo ~= 0 then write_u32(icons, logo) end
   saints_drawing = true
+  -- (2.6.144: map_gps's bitmap hook swaps this logo for the Saints' own notoriety icon, carfx J)
+  G.saints_logo = (logo ~= MASK and logo ~= 0) and logo or nil
   ctx:call_original()
   saints_drawing = false
+  G.saints_logo = nil
   write_u32(icons, icon_was)
 end)
 G.hook(G.DRAW_COLOR, function(ctx)
@@ -7937,35 +8313,134 @@ G.hook(G.DRAW_COLOR, function(ctx)
 end)
 
 -- The minimap: with the Saints your enemies their dots turn red, and the
--- members of the gang you belong to show in its colour - Vice Kings yellow
--- (a dot patch.lua adds to the HUD sheet), Rollerz blue, Los Carnales red.
+-- members of the gang you belong to show in its colour - Vice Kings yellow,
+-- Rollerz blue, Los Carnales red. Someone who saw you at a car (Locked Cars:
+-- car_witness.lua keeps them in F.white_dots, handle -> person) is white.
 -- The dot routines get the person's position (person+20); the picture is
--- swapped for the one draw and put back.
+-- swapped for the one draw and put back. The white dot is the red one's shape
+-- and shading in white (patch.lua adds it to the HUD sheet); it's given its
+-- colour for that one draw by the HUD's draw colour, which is put back after.
+F.white_dots, F.white_drawn = {}, {}
+do   -- (its own block: the file's main chunk is at Lua's 200 locals)
+local WHITE, VK_YELLOW = { 255, 255, 255 }, { 255, 206, 20 }
 local function with_dot(slot, image, ctx)
   local was = read_u32(slot)
   write_u32(slot, image)
   ctx:call_original()
   write_u32(slot, was)
 end
+-- draw: the drawing itself (the original, or a call of the dot routine). False: there's no white dot.
+local function tinted_dot(ctx, colour, draw)
+  local white = bitmap(ctx, "map_other_blip_white")
+  if not white then return false end
+  local dc = G.call(ctx, G.DRAW_CONTEXT, {})
+  local was = { 255, 255, 255, 255 }
+  if G.pointer_ok(dc) then
+    for i = 1, 4 do was[i] = math.floor(math.max(0, math.min(1, read_f32(dc + 48 + 4 * i))) * 255 + 0.5) end
+  end
+  local slot = G.DOT_IMAGES + 12
+  local image_was = read_u32(slot)
+  write_u32(slot, white)
+  G.call(ctx, G.DRAW_COLOR, { math.floor(was[1] * colour[1] / 255 + 0.5), math.floor(was[2] * colour[2] / 255 + 0.5),
+    math.floor(was[3] * colour[3] / 255 + 0.5), was[4] })
+  local ok, err = pcall(draw)
+  G.call(ctx, G.DRAW_COLOR, was)
+  write_u32(slot, image_was)
+  if not ok then error(err, 0) end
+  return true
+end
+local function witness_of(person)
+  if not next(F.white_dots) or not G.pointer_ok(person) then return nil end
+  local handle = read_u32(person + 68)
+  return F.white_dots[handle] == person and handle or nil
+end
 G.hook(G.DOT_SAINT, function(ctx)
+  if G.compass_contact then G.compass_contact(ctx:r(3)&MASK,F.on("saints_enemies") and {255,32,25} or {170,32,255}) end
   if not F.on("saints_enemies") then ctx:call_original() return end
   with_dot(G.DOT_IMAGES + 16, read_u32(G.DOT_IMAGES + 12), ctx)          -- red
 end)
 G.hook(G.DOT_GANG, function(ctx)
+  if G.compass_contact then
+    local o=(ctx:r(3)&MASK)-20
+    local p=read_u32(G.PLAYER)
+    local c={255,32,25}
+    if witness_of(o) then c=WHITE
+    elseif F.on("saints_enemies") and G.pointer_ok(p) and G.pointer_ok(o) then
+      local team=read_u32(o+232)
+      if team==read_u32(p+232) then
+        if team==teams["Vice Lords"] then c=VK_YELLOW elseif team==teams["Rollerz"] then c={30,120,255} end
+      end
+    end
+    G.compass_contact(o+20,c)
+  end
+  local person = (ctx:r(3) & MASK) - 20
+  local witness = witness_of(person)
+  if witness then
+    F.white_drawn[witness] = true
+    if tinted_dot(ctx, WHITE, function() ctx:call_original() end) then return end
+  end
   local p = read_u32(G.PLAYER)
   if not F.on("saints_enemies") or p == 0 or not G.pointer_ok(p) then ctx:call_original() return end
-  local person = (ctx:r(3) & MASK) - 20
   local their = G.pointer_ok(person) and read_u32(person + 232) or MASK
   if their ~= read_u32(p + 232) then ctx:call_original() return end
   if their == teams["Vice Lords"] then
-    local yellow = bitmap(ctx, "map_other_blip_yellow")
-    if yellow then with_dot(G.DOT_IMAGES + 12, yellow, ctx) return end
+    if tinted_dot(ctx, VK_YELLOW, function() ctx:call_original() end) then return end
   elseif their == teams["Rollerz"] then
     with_dot(G.DOT_IMAGES + 12, read_u32(G.DOT_IMAGES + 8), ctx)         -- blue
     return
   end
   ctx:call_original()
 end)
+-- Witnesses the radar leaves off (it shows few people): the same dot routine, after the rest, so
+-- they sit on it exactly as an enemy would.
+G.hook(G.DOT_PEOPLE, function(ctx)
+  if not F.innerDots and not F.innerFoes and not next(F.white_dots) then ctx:call_original() return end
+  local view = ctx:r(3) & MASK
+  F.white_drawn = {}
+  ctx:call_original()
+  if not G.pointer_ok(view) then return end
+  local buf = G.buffer(ctx, 3) + 0x300
+  write_u32(buf, read_u32(view))
+  write_u32(buf + 4, read_u32(view + 4))
+  if F.innerDots then
+    local pulse=.5-.5*math.cos(2*math.pi*(read_u32(0x827AA6E0)%3400)/3400)
+    local purple={math.floor(155+38*pulse),math.floor(33+30*pulse),math.floor(220+35*pulse)}
+    for h,o in pairs(F.innerDots) do
+      if G.pointer_ok(o) and read_u32(o+68)==h and read_u32(o+72)==1 and read_f32(o+G.P.HEALTH)>0 then
+        if G.compass_contact then G.compass_contact(o+20,purple) end
+        tinted_dot(ctx,purple,function() G.call(ctx,G.DOT_GANG,{o+20,buf}) end)
+      end
+    end
+  end
+  -- The people on Julius' corner (inner_job_field.lua), as red as any other enemy.
+  if F.innerFoes then
+    for h,o in pairs(F.innerFoes) do
+      if G.pointer_ok(o) and read_u32(o+68)==h and read_u32(o+72)==1 and read_f32(o+G.P.HEALTH)>0 then
+        if G.compass_contact then G.compass_contact(o+20,{255,32,25}) end
+        tinted_dot(ctx,{255,32,25},function() G.call(ctx,G.DOT_GANG,{o+20,buf}) end)
+      end
+    end
+  end
+  for handle, o in pairs(F.white_dots) do
+    if not F.white_drawn[handle] and G.pointer_ok(o) and read_u32(o + 68) == handle and read_u32(o + 72) == 1
+      and read_f32(o + G.P.HEALTH) > 0 then
+      if G.compass_contact then G.compass_contact(o+20,WHITE) end
+      F.white_drawn[handle] = true
+      tinted_dot(ctx, WHITE, function() G.call(ctx, G.DOT_GANG, { o + 20, buf }) end)
+    end
+  end
+end)
+-- The pulse an enemy's dot gives when they shoot, which witnesses get too (car_witness.lua):
+-- the game tints it white and fades it itself, so only the picture changes.
+G.hook(G.DOT_PULSE, function(ctx)
+  if G.compass_contact and (ctx:r(4)&MASK)==3 then G.compass_contact(ctx:r(3)&MASK,{255,32,25},math.min(1,math.max(0,ctx:f(1)))) end
+  if witness_of((ctx:r(3) & MASK) - 20) and (ctx:r(4) & MASK) == 3 then
+    local white = bitmap(ctx, "map_other_blip_white")
+    if white then with_dot(G.DOT_IMAGES + 12, white, ctx) return end
+  end
+  ctx:call_original()
+end)
+end
 -- Homies' arrows on the minimap in their gang's colour: Vice Kings yellow,
 -- Los Carnales red, Rollerz blue, Saints the game's purple; homies from no
 -- gang (pedestrians, police, activity characters) dark grey with a purple
@@ -7992,12 +8467,14 @@ G.hook(G.ARROW_TINT, function(ctx)
   local A = F.arrows
   if A.on and ctx:f(1) == 160 and ctx:f(2) == 0 and ctx:f(3) == 255 then
     local c, edge = F.arrow_colour(ctx, (ctx:r(31) & MASK) - 20)
+    if G.compass_contact then G.compass_contact(ctx:r(31)&MASK,c or {160,0,255}) end
     A.edge = edge and ctx:f(4) or nil
     if c then ctx:set_f(1, c[1]); ctx:set_f(2, c[2]); ctx:set_f(3, c[3]) end
   end
   ctx:call_original()
 end)
 G.hook(G.DRAW_BITMAP, function(ctx)
+  if G.map_marker_rotated and G.map_marker_rotated(ctx) then return end
   if G.radial_bitmap_hidden and G.radial_bitmap_hidden() then return end
   local A = F.arrows
   if A.on and A.edge and not A.busy and (ctx:r(3) & MASK) == read_u32(G.ARROW_IMAGE) then
@@ -8067,6 +8544,24 @@ G.hook(G.MUSIC_PLAYLIST, function(ctx)
   ctx:call_original()
 end)
 F.stock_path = stock_path
+G.hook(0x82102B08,function(ctx)
+  local original=ctx:r(3)&MASK
+  local chars={}
+  if G.pointer_ok(original) then for i=0,300 do
+    local b=read_u8(original+i);if b==0 then break end
+    if b<32 or b>126 then chars={};break end
+    chars[#chars+1]=string.char(b)
+  end end
+  local text=table.concat(chars)
+  local at=text:lower():find('mp3_player\\',1,true)
+  local name=at and text:sub(at+11,-5)
+  if name and text:sub(-4):lower()=='.wma' and not name:find('[\\/]') and have_stock(name) then
+    local final=text:sub(1,at-1)..'MP3_Stocks\\'..name..'.mp3'
+    ctx:set_r(3,G.cstr(ctx,final,0))
+  end
+  local ok,err=pcall(function() ctx:call_original() end)
+  if not ok then error(err) end
+end)
 
 -- The next song, and the music volume. The music player is handed one song
 -- at a time; the game moves on when the player says it stopped, which it
@@ -8138,29 +8633,100 @@ local function track_song(songs)
   end
   local text = table.concat(chars):gsub("^[Gg][Aa][Mm][Ee]:\\", ""):gsub("\\", "/")
   local length = text ~= "" and F.mp3_seconds(GAME_DIR .. text) or nil
-  F.music = { song = text, length = length, played = 0, last = os.clock(), volume_at = os.clock() + 1 }
+  F.music = { song = text, length = length, played = 0, last = os.clock(), volume_at = os.clock() + 1, started_at=os.clock(), retries=0 }
   if F.debug then wml.log(string.format("music: '%s', %s", text, length and string.format("%.1f s", length) or "length unknown")) end
 end
 F.track_song = track_song
+-- music_player.dll (music_player.c) plays the songs when the runtime's
+-- player is a stub: the game's play, pause, resume, stop and volume calls
+-- are passed to it through its mailbox, and it says when a song ended.
+local BOX = 0x00F03000
+local function player_dll() return read_u32(BOX) == 0x53524D50 end
+local cmd_seq = 0
+local function send(cmd, path)
+  if not player_dll() then return end
+  if path then
+    local n = math.min(#path, 1023)
+    for i = 1, n do wml.write_u8(BOX + 0x40 + i - 1, path:byte(i)) end
+    wml.write_u8(BOX + 0x40 + n, 0)
+  end
+  write_u32(BOX + 0x0C, cmd)
+  cmd_seq = (read_u32(BOX + 0x08) + 1) & 0xFFFFFFFF
+  write_u32(BOX + 0x08, cmd_seq)
+  if F.debug then wml.log("music: command " .. cmd .. (path and (" " .. path) or "")) end
+end
+F.music_send = send
+G.hook(0x82659248, function(ctx)   -- play a playlist (the game's one-song list)
+  ctx:call_original()
+  local M = F.music
+  if M and M.song ~= "" then
+    M.ended_seen = player_dll() and read_u32(BOX + 0x18) or 0
+    send(1, M.song)
+  end
+end)
+G.hook(0x826593C8, function(ctx) ctx:call_original(); send(4) end)   -- stop
+G.hook(0x826591C8, function(ctx)   -- continue (3) / pause (5) / next (6) / previous (7)
+  local msg = ctx:r(4) & 0xFFFF
+  ctx:call_original()
+  if msg == 5 then send(2) elseif msg == 3 then send(3) end
+end)
 G.hook(XMP_SET_VOLUME, function(ctx)
   if ctx:f(1) >= 0.999 then ctx:set_f(1, 0.999) end
+  local v = ctx:f(1)
+  if v >= 0 and v <= 1 then write_f32(BOX + 0x10, v) end
   ctx:call_original()
 end)
 function F.update_music(ctx)
   local M = F.music
   if not M then return end
   local now = os.clock()
-  if read_u32(MP3_STATE) == 1 then M.played = M.played + math.min(now - M.last, 0.5) end
+  if player_dll() then
+    -- The song played to its end: the game's next track, as the real
+    -- player's "stopped" would have done (repeat and shuffle kept).
+    local ended = read_u32(BOX + 0x18)
+    if M.ended_seen and ended ~= M.ended_seen and not G.screen_up() then
+      M.ended_seen = ended
+      wml.log(string.format("music: '%s' ended; next song", M.song))
+      local state = read_u32(MP3_STATE)
+      if state == 0 then write_u32(MP3_STATE, 1) end
+      local moved = G.call(ctx, NEXT_TRACK, { PLAYER_STATE, 0 })
+      if moved == 0 and state == 0 then write_u32(MP3_STATE, 0) end
+    end
+    if M.volume_at and now >= M.volume_at then
+      M.volume_at = nil
+      local v = read_f32(MUSIC_VOLUME)
+      if v >= 0 and v <= 1 then write_f32(BOX + 0x10, v) end
+    end
+    return
+  end
+  local state=read_u32(MP3_STATE)
+  local delta=math.max(0,math.min(now-M.last,.5))
+  if state==1 then M.played=M.played+delta;M.started=true;M.stopped_at=nil
+  elseif state==0 and M.started then M.stopped_at=M.stopped_at or now end
   M.last = now
   if M.volume_at and now >= M.volume_at then
     M.volume_at = nil
     local v = read_f32(MUSIC_VOLUME)
     if v >= 0 and v <= 1 then G.call(ctx, SET_MUSIC_VOLUME, {}, { v }) end
   end
-  if M.length and not M.done and M.played > M.length + 2 and not G.screen_up() then
+  -- Retry a failed start once using the game's normal play path. A paused
+  -- track is never retried, advanced or counted as listening time.
+  if state==1 and not M.started_at then M.started_at=now end
+  if state==0 and not M.started and M.started_at and now-M.started_at>2 and not G.screen_up() then
+    if (M.retries or 0)<1 and read_u32(0x82921B7C)~=0 then
+      M.retries=(M.retries or 0)+1;M.started_at=now
+      G.call(ctx,0x82659248,{read_u32(0x82921B7C),0,0})
+    end
+  end
+  if not M.done and not G.screen_up() and state~=2 and
+    (M.length and (M.played>M.length+2 or (M.played>=M.length-.5 and M.stopped_at and now-M.stopped_at>.25))) then
     M.done = true
     wml.log(string.format("music: '%s' ended and nothing came next; next song", M.song))
-    G.call(ctx, NEXT_TRACK, { PLAYER_STATE, 0 })
+    -- Native next-track refuses state zero even when EOF caused it. Keep
+    -- its playback intent alive while it selects/starts the next song.
+    if state==0 then write_u32(MP3_STATE,1) end
+    local moved=G.call(ctx, NEXT_TRACK, { PLAYER_STATE, 0 })
+    if moved==0 and state==0 then write_u32(MP3_STATE,0) end
   end
 end
 end)()
@@ -8172,6 +8738,7 @@ end)()
 -- put it on, so a mission that makes you invulnerable is left alone and a
 -- shield that ends early can never leave god mode behind.
 F.shields = {}
+do
 local we_set = false
 -- Every change of the bit is logged with who made it, so a god mode that
 -- shows up uninvited can be traced (wml.log, "invulnerable:").
@@ -8246,6 +8813,7 @@ function F.shield(name, on, p, limit)
   if p and p ~= 0 then F.sync_invulnerable(p) end
 end
 F.items.god.off = function(ctx, p) if p ~= 0 then F.sync_invulnerable(p) end end
+end
 
 -- Fills every gun in the player's inventory straight in memory: no game
 -- function is called, so it is safe whatever else is switched on. The
@@ -8300,7 +8868,7 @@ end
 --
 -- All of these run inside the update hook (they may call the game).
 
-local function context(it)
+function F.action_context(it)
   local p = G.player()
   local v = 0
   if p ~= 0 then v = G.vehicle_object(p) or 0 end
@@ -8313,7 +8881,7 @@ function F.toggle(ctx, it)
   if it.kind ~= "toggle" then return end
   it.v = not it.v
   if it.id == "master" then F.enabled = it.v end
-  local p, v = context(it)
+  local p, v = F.action_context(it)
   local msg = it.change and (p or it.needs == "none") and it.change(ctx, p or 0, v or 0, it)
   return msg or (it.label .. (it.v and " on" or " off"))
 end
@@ -8332,13 +8900,13 @@ function F.adjust(ctx, it, dir, fast)
     nv = math.floor(nv / it.step + 0.5) * it.step
     if math.abs(nv - it.v) < 1e-9 then return end
     it.v = nv
-    local p, v = context(it)
+    local p, v = F.action_context(it)
     if it.change and p then it.change(ctx, p, v, it) end
     return it.label .. " " .. it.fmt(it.v)
   elseif it.kind == "choice" then
     local n = #it.options
     it.v = ((it.v - 1 + dir) % n) + 1
-    local p, v = context(it)
+    local p, v = F.action_context(it)
     if it.change and p then it.change(ctx, p, v, it) end
     return it.label .. ": " .. it.options[it.v]
   elseif it.kind == "list" then
@@ -8358,7 +8926,7 @@ function F.adjust(ctx, it, dir, fast)
       end
     end
     if it.change then
-      local p, v = context(it)
+      local p, v = F.action_context(it)
       if p and p ~= 0 then it.change(ctx, p, v, it) end
     end
     return it.label .. ": " .. it.items[it.v][2]
@@ -8369,7 +8937,7 @@ function F.activate(ctx, it)
   if it.kind == "toggle" then return F.toggle(ctx, it) end
   if it.kind == "value" then return F.adjust(ctx, it, 1) end
   if it.run then
-    local p, v = context(it)
+    local p, v = F.action_context(it)
     if not p and it.needs ~= "none" then return v end  -- v holds the reason
     local ok, result = pcall(it.run, ctx, p or 0, v or 0, it)
     if not ok then wml.log("feature " .. it.id .. ": " .. tostring(result)); return "Error, see wml.log" end
@@ -8448,15 +9016,16 @@ end
 -- and set-up rows follow. Rows missing here keep their place after these.
 local ORDER = {
   Emotes = { "poses", "actions", "scene", "stop_pose", "clear_scene", "repeat_action", "repeat_every" },
-  Weapons = { "infinite_ammo", "no_reload", "fire", "harder_hits", "bullet_force", "bullet_force_level", "bullet_trails", "one_hit", "rocket_ammo", "fire_ammo", "money_gun", "money_gun_cash", "explosive_punch", "punch_blast",
+  Weapons = { "give_weapons", "remove_weapon", "give_weapon", "all_weapons", "ammo_all",
+    "infinite_ammo", "no_reload", "fire", "harder_hits", "one_hit", "rocket_ammo", "fire_ammo", "money_gun", "money_gun_cash", "explosive_punch", "punch_blast",
     "weapon_switch", "aim_style", "aim_camera_page", "fine_aim_zoom", "fine_aim_spread",
-    "give_weapons", "remove_weapon", "give_weapon", "all_weapons", "ammo_all" },
+  },
   Vehicles = { "veh_god", "veh_repair", "tank", "bulletproof", "never_flat", "no_fling", "car_grip", "nitro_all",
     "spawn_vehicle", "remove_vehicles", "garage", "vehicle_custom", "paint", "paint2", "boom", "max_speed" },
   World = { "weather", "hour", "sky_type", "freeze_clock", "clear", "restore_traffic", "drop", "kill_all", "burn_all", "explode_all", "everybody", "spawn_person",
     "crowd_small", "crowd_big", "remove_people", "cash_rain", "weapon_rain", "cash_drop_chance" },
   Visual = { "hide_hud", "letterbox", "free_cam", "cam_mode", "freeze_world", "filter", "render_mode", "saturation" },
-  Teleport = { "places", "tp_stores", "tp_theaters", "tp_forgive", "tp_activities", "tp_strongholds", "waypoint_go", "waypoint_auto", "mission_go" },
+  Teleport = { "places", "tp_stores", "tp_movies", "tp_forgive", "tp_activities", "tp_strongholds", "mission_go", "waypoint_go", "waypoint_auto" },
   Settings = { "master", "status", "settings_controls", "settings_ui_plus", "settings_unlocks", "settings_tweaks" },
 }
 -- Tab order: Player, Customize, Models, Visual, then the rest as made.
@@ -8533,7 +9102,7 @@ do
     for _, it in ipairs(weapons.items) do
       if inside[it.id] then rows[#rows + 1] = it elseif fine[it.id] then fine_rows[#fine_rows + 1] = it else keep[#keep + 1] = it end
     end
-    local page = { id = "aim_camera_page", label = "Precise Aim camera", kind = "page", needs = "none",
+    local page = { id = "aim_camera_page", label = "Precise Aim Camera", kind = "page", needs = "none",
       hidden = style_is(2),
       help = "Precise Aim's camera: its style (Saints Row 1 to 2022 or yours), zoom, field of view, height and shoulder.",
       open = function() return { title = "Precise Aim camera", rows = rows } end }
@@ -8582,83 +9151,6 @@ function F.mod(name)
   return m
 end
 
--- A person or other object by handle, again after streaming or an explosion.
-function F.live_object(h, kind)
-  if not h or h == 0 or (h & 0xFFFF) >= 4096 then return nil end
-  local v = read_u32(G.OBJECTS + 12 + (h & 0xFFFF) * 16)
-  if G.pointer_ok(v) and read_u32(v + 68) == h and read_u32(v + 72) == kind then return v end
-end
-function F.is_crew(v)
-  local handle = read_u32(v + 68)
-  for i = 0, math.min(read_u32(G.FOLLOWER_COUNT), 16) - 1 do
-    if read_u32(G.FOLLOWER_SLOTS + i * G.FOLLOWER_SLOT_SIZE + 188) == handle then return true end
-  end
-  return false
-end
--- A homie within r metres of v (flat distance): Burn and Explode everyone leave those
--- people out, so a blast or the fire spreading never catches the homie.
-function F.crew_near(v, r)
-  local x, _, z = G.vec(v + G.P.POS)
-  for i = 0, math.min(read_u32(G.FOLLOWER_COUNT), 16) - 1 do
-    local f = F.live_object(read_u32(G.FOLLOWER_SLOTS + i * G.FOLLOWER_SLOT_SIZE + 188), 1)
-    if f then
-      local a, _, c = G.vec(f + G.P.POS)
-      if (a - x) ^ 2 + (c - z) ^ 2 < r * r then return true end
-    end
-  end
-  return false
-end
-
--- Burn / Explode everyone: eight queued people a frame; dropped in a cutscene, the
--- front end, with a game screen up or when you're dead.
-function F.crowd_update(ctx, p)
-  if p == 0 or G.in_cutscene() or G.in_front_end() or read_f32(p + G.P.HEALTH) <= 0 then F.crowd_fx = nil return end
-  if G.screen_up() then return end
-  local q = F.crowd_fx
-  for _ = 1, 8 do
-    if #q.targets == 0 then break end
-    local v = F.live_object(table.remove(q.targets), 1)
-    if v and v ~= p and not F.is_crew(v) and not F.crew_near(v, 7) and read_f32(v + G.P.HEALTH) > 0 then
-      if q.mode == "burn" then
-        if (read_u32(v + 216) & G.BURNING) == 0 then
-          local secs = read_f32(G.BURN_TIME)
-          if not (secs > 0 and secs < 60) then secs = 5.0 end
-          local lit = G.call(ctx, G.IGNITE, { v, 0, p, 0 }, secs)
-          -- (what the script function character_ignite does after a success)
-          if (lit & 0xFF) ~= 0 and read_u32(v + 508) == 9 then G.call(ctx, 0x8257C400, { v, 19 }) end
-        end
-      else
-        local def = G.call(ctx, G.EXPLOSION_DEF, { G.cstr(ctx, "Grenade", 0) })
-        if G.pointer_ok(def) then
-          G.call(ctx, G.EXPLOSION, { def, p, 0, v + 32, v + G.P.POS, 0, 0, 0 }, nil,
-            { { 84, 4, 0 }, { 92, 4, 0 }, { 103, 1, 0 }, { 111, 1, 0 } })
-        end
-      end
-    end
-  end
-  if #q.targets == 0 then F.crowd_fx = nil end
-end
-
--- Bullet trails: a shot to show, from the gun (the game starts your own shots at the
--- camera, so those start from your right hand) to the point it hit.
-function F.bullet_seen(shooter, from, hit)
-  local sx, sy, sz = read_f32(from), read_f32(from + 4), read_f32(from + 8)
-  local ex, ey, ez = read_f32(hit), read_f32(hit + 4), read_f32(hit + 8)
-  if ex == 0 and ey == 0 and ez == 0 then return end
-  local cx, cy, cz = read_f32(G.CAMERA + 44), read_f32(G.CAMERA + 48), read_f32(G.CAMERA + 52)
-  local skip = 0
-  local p = read_u32(G.PLAYER)
-  if shooter == p and p ~= 0 and (sx - cx) ^ 2 + (sy - cy) ^ 2 + (sz - cz) ^ 2 < 2.5 * 2.5 then
-    local px, py, pz = G.vec(p + G.P.POS)
-    local rx, rz = read_f32(G.CAMERA + 80), read_f32(G.CAMERA + 88)
-    sx, sy, sz = px + rx * .25, py + 1.3, pz + rz * .25
-    skip = .5
-  elseif shooter ~= p then
-    if (sx - cx) ^ 2 + (sy - cy) ^ 2 + (sz - cz) ^ 2 > 70 * 70 then return end   -- (only near enough to see)
-  end
-  F.mod("bullet_trails").shot(sx, sy, sz, ex, ey, ez, skip)
-end
-
 -- What gameui.lua draws in the game's 2D pass for the world (bullet trails).
 function F.world_draw(ops) require("gameui").world = ops end
 
@@ -8669,8 +9161,8 @@ function F.bullet_extras()
   local now = os.clock()
   local dt = now - F.extras_clock
   F.extras_clock = now
-  local BT = package.loaded["bullet_time"]
-  local slow = type(BT) == "table" and BT.fx and BT.fx.was_on
+  local BT = (F.BT and F.BT.fx.was_on and F.BT) or package.loaded["bullet_time"]
+  local slow = (F.BT and F.BT.fx.was_on) or (type(BT) == "table" and BT.fx and BT.fx.was_on)
   if F.on("bullet_trails") then
     local okT, why = pcall(function()
       local T = F.mod("bullet_trails")

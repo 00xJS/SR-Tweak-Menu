@@ -1,0 +1,131 @@
+package.path="SRTweakMenu/?.lua;"..package.path
+local B,S=require("inner_bridge"),require("inner_save")
+local path=os.getenv("TEMP").."/ic172-test.txt"
+os.remove(path);os.remove(path..".bak");os.remove(path..".tmp")
+local function new() return B.new(S.open(path),print) end
+local b=new()
+local function edge(name,label,value,crc)
+ b:enqueue(name,{label=label,active=label,value=value,crc=crc,state=0,replay=0,mp=0})
+end
+local flags={tss01="complete",tss02="complete",wr06="incomplete",wr07="incomplete",wr08="incomplete",wr01="incomplete"}
+local function load(id)
+ edge("load",nil,id)
+ assert(b:activate(flags))
+ b:update(100,true,true)
+ return b.live.s
+end
+local s=load("67163E8E")
+local n=#s.data.history
+edge("start","wr01")
+edge("death","wr01")
+edge("end","wr01",0)
+edge("decision","-",1)
+edge("restore")
+edge("start","wr01")
+assert(not b:update(110,false,false))
+assert(s.phase=="mission" and not b.live.injury and #s.data.history==n)
+edge("end","wr01",1)
+edge("end","wr01",1)
+assert(not b:update(120,false,true))
+assert(b:update(130,true,false) and s.data.trust==18 and #s.data.history==n+1)
+local page=b:page(function() return true end)
+assert(page.rows[1].label=="Lin")
+page.rows[1].run()
+local stale=page.rows[1]
+assert(stale.run())
+assert(page.rows[1].run())
+local trust=s.data.trust
+assert(trust>18 and trust<=23)
+edge("save",nil,nil,0x35F0955B)
+b:update(150,false,true)
+b=new()
+flags.wr01="complete"
+s=load("35F0955B")
+assert(s.data.trust==trust and #s.data.history==n+5)
+assert(stale.run()=="Expired choice")
+edge("start","lc08");edge("end","lc08",1)
+assert(not b:update(200,true,false) and s.data.trust==trust)
+flags.wr01="incomplete"
+s=load("12345678")
+assert(s.data.trust==0)
+edge("start","wr01");edge("death","wr01");edge("end","wr01",0);edge("decision","-",0)
+assert(not b:update(210,true,false))
+edge("respawn");edge("respawn")
+assert(b:update(220,true,false) and s.phase=="checkin" and s.data.trust==0)
+-- Saving with a check-in still open keeps the record.
+edge("save",nil,nil,0x0BADF00D);b:update(221,true,true)
+assert(b.live.store.get(0x0BADF00D),"saved during a check-in")
+assert(s.phase=="checkin")
+assert(b:page(function() return true end).rows[1].run())
+edge("start","wr06");b:update(230,true,false)
+assert(type(b:page(function() return true end))=="string")
+edge("reset")
+assert(not b.live.s and not b.crc)
+-- The save prompt can come before Lin has had a chance to speak.
+b=new()
+s=load("22222222")
+edge("start","wr01");edge("end","wr01",1);b:update(300,false,true)
+edge("save",nil,nil,0x33333333);b:update(310,false,true)
+local kept=b.live.store.get(0x33333333)
+assert(kept and kept.trust==18 and not kept.seen["wr01.done"],"reward kept, message still owed")
+assert(b:update(320,true,false) and s.data.trust==18)
+kept=b.live.store.get(0x33333333)
+assert(kept.trust==18 and kept.seen["wr01.done"]==1,"then the delivered message")
+-- An undecided failure saves the record without inventing an outcome.
+edge("reset")
+s=load("44444444")
+edge("start","wr01");edge("end","wr01",0);b:update(330,false,true)
+edge("save",nil,nil,0x55555555);b:update(340,false,true)
+assert(b.live.store.get(0x55555555).trust==0)
+-- Saving before Start solo texts carries the loaded record to the new save.
+b=new()
+edge("load",nil,"33333333")
+edge("save",nil,nil,0x66666666)
+kept=b.live.store.get(0x66666666)
+assert(kept and kept.trust==18 and kept.save=="66666666","carried forward unlinked")
+flags.wr01="complete"
+s=load("66666666")
+assert(s.data.trust==18)
+-- A save with no record behind it stays without one.
+b=new()
+edge("load",nil,"77777777");edge("save",nil,nil,0x88888888)
+assert(not b.live.store.get(0x88888888))
+print("bridge tests passed")
+-- Ending the current interaction, or a partner, never costs earned trust.
+flags={tss01="complete",tss02="complete",wr01="incomplete",wr06="incomplete",wr07="incomplete",wr08="incomplete"}
+b=new();s=load("00000C01")
+edge("start","wr01");edge("end","wr01",1);b:update(300,false,true)
+edge("save",nil,nil,0xC02);b:update(310,false,true)
+assert(b.live.store.get(0xC02).trust==18)
+b:stop();b:update(320,true,true);b:update(330,true,true)
+assert(b.live.store.get(0xC02).trust==18 and b.live.s.data.trust==18,"stopping keeps the reward")
+b=new();s=load("00000C02");b:part()
+assert(not b.live.s and not b:activate(flags))
+edge("save",nil,nil,0xC03);assert(not b.crc and b.live.store.get(0xC03).trust==18,"a co-op save carries the record")
+s=load("00000C03");assert(s.data.trust==18)
+s.data.trust=25;edge("save",nil,nil,0xC04);b:update(340,false,true);b:part();edge("save",nil,nil,0xC05)
+assert(b.live.store.get(0xC05).trust==25,"the newest save is the one that carries")
+s=load("00000C05")
+-- Dying with a passenger: nothing is said until the respawn.
+s.data.seen.invite=1;s:begin("driving");s.owned="x";n=#s.data.history
+edge("death","-");b:update(400,true,true);b:update(600,true,true)
+assert(#s.data.history==n and b.live.w.down)
+edge("respawn","-");b:update(700,true,true);assert(not b.live.w.down)
+print("stop, partner and death fixes passed")
+-- Live error, later manual save, immediate reload, then a fresh process.
+s.data.trust=142;s.data.contacts={Dex=66}
+edge("save",nil,nil,0xD00)
+b:quarantine()
+assert(b.live.store.get(0xD00).trust==142)
+assert(not b.live.s and b.suspended)
+edge("save",nil,nil,0xD01)
+edge("save",nil,nil,0xC05) -- a pre-existing revision is never overwritten
+assert(b.live.store.get(0xC05).trust==25)
+s=load("00000D01")
+assert(s.data.trust==142 and s.data.contacts.Dex==66 and not b.suspended)
+b=new();s=load("00000D01");assert(s.data.trust==142)
+b:quarantine();edge("reset");edge("save",nil,nil,0xD02)
+assert(not b.live.store.get(0xD02))
+s=load("00000C05");assert(s.data.trust==25)
+b:quarantine();edge("load",nil,"00000D03");edge("save",nil,nil,0xD04)
+assert(not b.live.store.get(0xD04))

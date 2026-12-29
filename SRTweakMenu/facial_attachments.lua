@@ -6,6 +6,7 @@ local G=require('game')
 local J=require('juiced_player')
 local R=require('juiced_runtime')
 local B=require('body_gender')
+local FADE=require('sr2_fade_probe')
 local A={draw=0x82195330,player_for=0x826F0BC0,find_target=0x8222C418,
  library=0x82C3BE00}
 local r32,r8,w8,w16=wml.read_u32,wml.read_u8,wml.write_u8,wml.write_u16
@@ -99,7 +100,7 @@ function A.install(E)
       local native=commands
       if not native then
        local n=wml.read_u16(descriptor+52)
-       if n>20 then ctx:call_original();return end
+       if n>20 then FADE.draw(ctx);return end
        native={}
        for i=0,n-1 do
         local at=descriptor+54+i*4
@@ -139,7 +140,7 @@ function A.install(E)
   if body and #body>0 then
    if not commands then
     local count=wml.read_u16(descriptor+52)
-    if count>20 then ctx:call_original();return end
+    if count>20 then FADE.draw(ctx);return end
     commands={}
     for i=0,count-1 do
      local at=descriptor+54+i*4
@@ -152,7 +153,7 @@ function A.install(E)
    end
    for _,command in ipairs(body) do commands[#commands+1]=command end
   end
-  if not commands then ctx:call_original();return end
+  if not commands then FADE.draw(ctx);return end
   -- The renderer copies these 80 bytes into its own draw packet. Restore
   -- the caller's descriptor afterwards, including when an error propagates.
   local saved={}
@@ -162,7 +163,7 @@ function A.install(E)
    local at=descriptor+54+(i-1)*4
    w8(at,c.weight);w8(at+1,c.target);w16(at+2,c.id)
   end
-  local ok,err=pcall(function() ctx:call_original() end)
+  local ok,err=pcall(FADE.draw,ctx)
   for i=0,81 do w8(descriptor+52+i,saved[i]) end
   if not ok then error(err,0) end
   if imported_mesh then R.note_draw(imported_mesh) end

@@ -16,36 +16,43 @@
 -- after the game draws you, the same call is made again for each echo: the game's own meshes,
 -- textures and clothes, nothing redrawn by hand. Nothing in the game's lists points at the copies.
 --
+-- What you hold is not part of that draw. The game puts it on screen right after it (0x824659E0): the
+-- item at person+3548, where the hand has it from 0x82473208(person, spot, rows), and then
+-- 0x82195860(mesh, spot, rows, a fresh descriptor, 0, f1 = -1). An echo keeps the spot and the rows of its
+-- moment and is drawn the same way, under the same conditions, while you still hold that very thing.
+-- Read from the game's code and not seen in play yet, so it goes through inner_guard.
+--
 -- Kept out of your way: none while you stand still, none right at the camera, and in Precise Aim
 -- only the ones behind you (seen past your shoulder they'd sit across your sights), fading as the
 -- aim comes up.
 local M = {}
-M.MAX = 10                 -- echoes at once
-M.EVERY = .08              -- seconds between echoes (real time)
-M.LIFE = 1.2               -- seconds an echo lasts
-M.ALPHA = 1.7              -- the newest echo's strength (held under CAP: never solid)
-M.CAP = .9                 -- the most see-through value an echo gets (1 = solid; .9 = 90% there, as asked)
-M.DARK = .25               -- how much of the light at your spot the echoes get, times TINT
--- (2.6.107's amber cast read as a colour, not a shadow; asked for: dark and mostly solid, so a
--- dark silhouette at CAP's 90% that stands out by shape against the lit world)
+M.MAX = 5
+M.EVERY = .055
+M.LIFE = .88
+M.ALPHA = .30
+M.CAP = .30
+M.DARK = .65
 M.TINT = {1, 1, 1}
 -- (and spread out: by time alone, 0.08 s apart, they bunched up 10-15 cm behind you, hidden by your
 -- own body from the camera behind; each one now waits until you're this far from the last)
-M.SPACING = .5
+M.SPACING = .40
 M.list = {}
 local max, min, sqrt = math.max, math.min, math.sqrt
 
 M.ADDR = {draw = 0x82194FF8, copy = 0x82702900, bones = 0x826F6838, alloc = 0x8271B570,
   -- how many meshes are queued this frame: see-through list, solid list (0x82195330 adds to one)
+  hand = 0x82473208, item = 0x82195860, fresh = 0x82122350, resting = 0x82448010, drawn = 0x82474878,
   queued_clear = 0x8370D774, queued_solid = 0x8370D768}
 M.REPORTS = 6               -- echo draws described in wml.log (what the game did with them)
 M.reported = 0
--- the memory: two descriptors, then one block an echo (person copy, stand-in owner, bone matrices)
+-- the memory: one saved descriptor plus one per pose, then one block an echo (person copy, stand-in owner, bone matrices)
 local DESC = 256
 local PERSON, OWNER, BONES = 4608, 3648, 256 * 48
 local PERSON_COPY = 600            -- the person record's part the draw reads (+4484 set apart)
 local SLOT = PERSON + OWNER + BONES
-M.BYTES = 2 * DESC + M.MAX * SLOT
+local GUN = 64                     -- spot (12 bytes) and rows (36) of what you hold, one an echo, and one descriptor for all
+M.GUNS = (M.MAX + 1) * DESC + M.MAX * SLOT
+M.BYTES = M.GUNS + M.MAX * GUN + DESC
 
 local function setting(name, default)
   local ok, v = pcall(wml.setting, name, default)
@@ -57,7 +64,7 @@ local function log(s) if wml.log then wml.log("bullet time afterimage: " .. s) e
 
 -- where echo k's pieces are
 function M.slot(k)
-  local base = M.mem + 2 * DESC + (k - 1) * SLOT
+  local base = M.mem + (M.MAX + 1) * DESC + (k - 1) * SLOT
   return base, base + PERSON, base + PERSON + OWNER
 end
 
@@ -84,6 +91,71 @@ local function call(ctx, G, fn, args)
   G.SCRATCH = keep
   if not ok then error(r, 0) end
   return r
+end
+
+-- What is in your hand right now, if the game would draw it: the item, its kind and its mesh.
+local function held(ctx, G, person)
+  local r, b = function(at) return u32(wml.read_u32(at)) end, function(at) return wml.read_u8(at) or 0 end
+  local item = r(person + 3548)
+  if not pointer(item) or r(person + 3524) ~= 0 or r(person + 508) == 23 then return end
+  if b(person + 2328) ~= 0 or r(person + 2332) >= 0x80000000 or r(person + 212) & 0x8000 ~= 0 then return end
+  if b(person + 3594) & 0x20 ~= 0 then return end                      -- a spray can
+  local kind, info = r(item + 8), r(item + 16)
+  if not pointer(kind) then return end
+  -- something else is in that hand instead
+  local other = r(person + 2380)
+  other = pointer(other) and r(other + 8) or 0
+  if pointer(other) and r(other + 20) ~= 0 and r(other + 44) ~= 1 and not (pointer(info) and b(info + 12) & 0x80 ~= 0) then return end
+  local model = r(kind + 16)
+  local mesh = pointer(model) and r(model + 72) or 0
+  if not pointer(mesh) then return end
+  return item, kind, mesh
+end
+M.held = held
+-- Unproven calls: written down before the first one, and off for this version if the game closed in it.
+local function guarded(key, fn)
+  if M.guard == nil then
+    local ok, g = pcall(function()
+      local folder = wml.mod_folder
+      return require("inner_guard").new(type(folder) == "string" and folder .. "/afterimage_guard.txt" or nil, require("inner_probe").version, wml.log)
+    end)
+    M.guard = ok and g or false
+  end
+  if M.guard then return M.guard:run(key, fn) end
+end
+local function keep_gun(ctx, G, person, e)
+  local item, kind, mesh = held(ctx, G, person)
+  if not item then return end
+  -- (put away for a moment: the game leaves it out as well)
+  if call(ctx, G, M.ADDR.resting, {person}) & 255 ~= 0 and wml.read_u32(person + 216) & 0x80000000 == 0
+    and call(ctx, G, M.ADDR.drawn, {person}) & 255 == 0 then return end
+  local at = M.mem + M.GUNS + (e.slot - 1) * GUN
+  call(ctx, G, M.ADDR.hand, {person, at, at + 16})
+  local x, y, z = wml.read_f32(at), wml.read_f32(at + 4), wml.read_f32(at + 8)
+  -- (a hand is never far from its owner: anything else is not a place)
+  if not (x == x and y == y and z == z) or math.abs(x - e.at[1]) + math.abs(z - e.at[3]) > 4 or math.abs(y - e.at[2]) > 4 then return end
+  e.gun = {item = item, kind = kind, mesh = mesh, at = at, spot = {x, y, z}}
+end
+local function draw_gun(ctx, G, e, now, a, saved)
+  local g = e.gun
+  if not now or now[1] ~= g.item or now[2] ~= g.kind or now[3] ~= g.mesh then return end
+  local d = M.mem + M.GUNS + M.MAX * GUN
+  call(ctx, G, M.ADDR.fresh, {d})
+  wml.write_u32(d, 0x80000 | (wml.read_u8(now[4] + 212) & 1 == 0 and 1 or 0))
+  wml.write_f32(d + 4, min(M.CAP, a))
+  for c = 0, 2 do
+    local l = wml.read_f32(saved + 16 + c * 4)
+    if l == l then wml.write_f32(d + 16 + c * 4, l * M.DARK * M.TINT[c + 1]) end
+  end
+  wml.write_u32(d + 228, wml.read_u32(g.kind))
+  local shown = e.shown or e.at
+  for k = 1, 3 do wml.write_f32(g.at + (k - 1) * 4, g.spot[k] + shown[k] - e.at[k]) end
+  local r1 = G.SCRATCH
+  G.SCRATCH = 0x1100
+  local ok, err = pcall(G.call, ctx, M.ADDR.item, {g.mesh, g.at, g.at + 16, d, 0}, -1)
+  G.SCRATCH = r1
+  if not ok then error(err, 0) end
+  if not M.said_gun then M.said_gun = true; log("what you hold is in the copies as well") end
 end
 
 -- A new echo from what was just drawn: this frame's bones and your record as it is now.
@@ -113,7 +185,9 @@ local function capture(ctx, G, mesh, person)
   wml.write_u32(o + 3616, b)
   local r = function(at) return wml.read_f32(person + at) end
   M.list[#M.list + 1] = {slot = k, age = 0, at = {r(20), r(24), r(28)}, mesh = mesh, count = count,
-    handle = handle, record = u32(wml.read_u32(person + 4484))}
+    bounds={r(240),r(244),r(248),r(252),r(256),r(260)}, handle = handle, record = u32(wml.read_u32(person + 4484))}
+  local e = M.list[#M.list]
+  guarded("gunspot", function() keep_gun(ctx, G, person, e) end)
   if not M.said then M.said = true; log(string.format("copies of you made (%d bones, %d bytes each)", count, SLOT)) end
 end
 
@@ -122,9 +196,12 @@ end
 function M.alpha(e, now_at, view, strength)
   local life = 1 - e.age / M.LIFE
   if life <= 0 then return 0 end
-  -- (eased, not straight: they hold their strength most of their life and go quickly at the end;
-  -- 2.6.105's straight fade left most of the trail too faint to see)
-  local a = M.ALPHA * strength * sqrt(life)
+  -- Rank follows the trail around corners, independent of camera direction.
+  -- The last two lose opacity more rapidly as the next pose approaches.
+  local rank = e.rank or 0
+  local tail = max(0,rank-2)
+  local a = min(M.CAP,M.ALPHA*strength)*life^(1.05+.48*tail)
+    * (1-.09*rank-.065*tail*tail)
   if now_at then
     local d = sqrt((e.at[1] - now_at[1]) ^ 2 + (e.at[3] - now_at[3]) ^ 2)
     if d > 12 then return 0 end                           -- (a teleport: not you any more)
@@ -143,7 +220,28 @@ function M.alpha(e, now_at, view, strength)
       a = a * (1 - .5 * aim)
     end
   end
-  return a
+  return max(0,a)
+end
+
+-- Advance each copied root along the trail as the next sample approaches.
+-- Always start from captured coordinates, even on a second camera pass.
+function M.progress(last,now)
+  local d=sqrt((now[1]-last.at[1])^2+(now[3]-last.at[3])^2)
+  if d>3 then return 0 end
+  return min(1,last.age/M.EVERY,d/M.SPACING)
+end
+local function slide(e,nextPose,f)
+  local p=M.slot(e.slot)
+  e.shown=e.shown or {}
+  if nextPose.mesh~=e.mesh or nextPose.handle~=e.handle or nextPose.record~=e.record then f=0 end
+  for k=1,3 do if math.abs(nextPose.at[k]-e.at[k])>3 then f=0 end end
+  for k=1,3 do
+    local delta=(nextPose.at[k]-e.at[k])*f
+    e.shown[k]=e.at[k]+delta
+    wml.write_f32(p+16+4*k,e.shown[k])
+    wml.write_f32(p+236+4*k,e.bounds[k]+delta)
+    wml.write_f32(p+248+4*k,e.bounds[k+3]+delta)
+  end
 end
 
 -- The echoes, drawn right after you, by the game's own character draw.
@@ -153,15 +251,36 @@ local function draw(ctx, G, mesh, person, saved)
   local handle = pointer(owner) and u32(wml.read_u32(owner + 3592)) or 0
   local record = u32(wml.read_u32(person + 4484))
   local strength = max(0, min(2, setting("bullet_time_afterimage", 1)))
-  local work = M.mem + DESC
   local r = function(at) return wml.read_f32(person + at) end
   local now_at = {r(20), r(24), r(28)}
   local drawn = 0
+  local hand = {held(ctx, G, person)}
+  hand[4] = person
+  local phase=M.progress(M.list[#M.list],now_at)
+  for i=1,#M.list-1 do slide(M.list[i],M.list[i+1],phase) end
   for i = 1, #M.list do                                   -- oldest first
     local e = M.list[i]
-    local a = M.alpha(e, now_at, M.view, strength)
+    local pos=e.shown or e.at
+    e.rank = #M.list-i + (i<#M.list and phase or 0)
+    local a = M.alpha({at=pos,age=e.age,rank=e.rank}, now_at, M.view, strength)
+    local work = M.mem + e.slot * DESC
+    -- Looking straight down the trail stacks several transparent bodies.
+    -- Attenuate overlapping silhouettes using their separation across the view.
+    if M.view and a>0 then
+      local x,z=M.view[4],M.view[6]
+      local n=sqrt(x*x+z*z)
+      if n>.1 then
+        local overlap=0
+        for j=i+1,#M.list do
+          local q=M.list[j].shown or M.list[j].at
+          local side=math.abs((pos[1]-q[1])*z-(pos[3]-q[3])*x)/n
+          overlap=overlap+max(0,1-side/.58)
+        end
+        a=a/(1+.36*overlap)
+      end
+    end
     -- the same body and outfit as when it was made (a change of clothes or model: left out)
-    if a > .02 and e.mesh == mesh and e.handle == handle and e.record == record then
+    if a > .005 and e.mesh == mesh and e.handle == handle and e.record == record then
       call(ctx, G, M.ADDR.copy, {work, saved, DESC})
       wml.write_f32(work + 4, min(M.CAP, a))
       for c = 0, 2 do
@@ -173,6 +292,7 @@ local function draw(ctx, G, mesh, person, saved)
       local c0, s0 = wml.read_u32(M.ADDR.queued_clear), wml.read_u32(M.ADDR.queued_solid)
       local got = call(ctx, G, M.ADDR.draw, {mesh, p, work})
       drawn = drawn + 1
+      if e.gun then guarded("gunecho", function() draw_gun(ctx, G, e, hand[1] and hand, a, saved) end) end
       if M.reported < M.REPORTS then
         M.reported = M.reported + 1
         local d = sqrt((e.at[1] - now_at[1]) ^ 2 + (e.at[3] - now_at[3]) ^ 2)

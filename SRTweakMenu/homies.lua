@@ -25,6 +25,7 @@
 -- changes stay with More Homies.
 
 local G = require("game")
+local layout_ok,layout=pcall(require,"hud_layout")
 
 local H = { limit = 0, standalone = false }
 
@@ -35,9 +36,6 @@ local PARTY_ADD   = 0x82483828  -- (player, npc, forced) -> added?
 local HUD_SLOT    = 0x822D0188  -- (npc) -> HUD head slot or -1
 local HUD_ADD     = 0x822D1418  -- (npc) registers the head
 local HUD_HEADS   = 0x822DEA08  -- (player, f1 alpha) draws follower heads
--- (loaded once, here: a failed require in the hook would run again every frame)
-local LAYOUT_OK, LAYOUT = pcall(require, "hud_layout")
-if not LAYOUT_OK then wml.log("homies: HUD layout off: " .. tostring(LAYOUT)) end
 H.DISMISS_ALL     = 0x82483B78  -- (player) dismisses the whole party
 local COUNT, LIST, MODE = 2096, 2100, 4012
 local ENTRY, LIST_MAX = 20, 10
@@ -123,59 +121,53 @@ if not H.standalone then
 
   -- ---------------------------------------------------------- HUD heads
   local fade_extra = {}
-  local function swap_bytes(a, b, n)
-    for i = 0, n - 4, 4 do
-      local x, y = read_u32(a + i), read_u32(b + i)
-      write_u32(a + i, y); write_u32(b + i, x)
-    end
-  end
   H.draw_heads = function(ctx)
-    local p = ctx:r(3)
-    local alpha = ctx:f(1)
+    local p,alpha=ctx:r(3),ctx:f(1)
     ctx:call_original()
     if not in_single_player(p) then return end
-    local count = math.min(LIST_MAX, to_int(read_u32(p + COUNT)))
-    if count <= 3 then return end
-    local x0, x1, x2 = to_int(read_u32(SLOT_BASE)), to_int(read_u32(SLOT_BASE + 16)), to_int(read_u32(SLOT_BASE + 32))
-    local span = (x2 - x0) + (x1 - x0)                          -- three head positions further on
-    local saved_x = { read_u32(SLOT_BASE), read_u32(SLOT_BASE + 16), read_u32(SLOT_BASE + 32) }
-    local fade_saved = {}
-    for i = 0, FADE_BYTES - 4, 4 do fade_saved[#fade_saved + 1] = read_u32(FADE_BASE + i) end
-    for pass = 1, math.ceil((count - 3) / 3) do
-      local first = 3 * pass
-      local extra = math.min(count - first, 3)
-      if extra <= 0 then break end
-      swap_bytes(p + LIST, p + LIST + first * ENTRY, 3 * ENTRY)
-      write_u32(p + COUNT, extra)
-      for j = 0, 2 do write_u32(SLOT_BASE + 16 * j, (to_int(saved_x[j + 1]) + span * pass) & 0xFFFFFFFF) end
-      fade_extra[pass] = fade_extra[pass] or {}
-      for i = 0, FADE_BYTES - 4, 4 do write_u32(FADE_BASE + i, fade_extra[pass][i] or 0) end
-      if LAYOUT_OK then LAYOUT.homie_pass(pass) end
-      hud_pass = true
-      ctx:set_r(3, p); ctx:set_f(1, alpha)
-      local ok,why=pcall(function() ctx:call_original() end)
-      hud_pass = false
-      for i = 0, FADE_BYTES - 4, 4 do fade_extra[pass][i] = read_u32(FADE_BASE + i) end
-      write_u32(p + COUNT, count)
-      swap_bytes(p + LIST, p + LIST + first * ENTRY, 3 * ENTRY)
-      if not ok then
-        for i = 0, FADE_BYTES - 4, 4 do write_u32(FADE_BASE + i, fade_saved[i // 4 + 1]) end
-        for j = 0, 2 do write_u32(SLOT_BASE + 16 * j, saved_x[j + 1]) end
-        error(why)
-      end
+    -- Presentation can show twelve declared followers supplied by a compatible
+    -- party mod. Recruitment remains bounded to the native ten-entry storage.
+    local count=math.min(12,math.max(0,to_int(read_u32(p+COUNT))))
+    if count<=3 then return end
+    local saved,entries={},{ }
+    for i=0,3*ENTRY-4,4 do saved[i]=read_u32(p+LIST+i) end
+    for i=0,count-1 do
+      entries[i]={};for n=0,ENTRY-4,4 do entries[i][n]=read_u32(p+LIST+i*ENTRY+n) end
     end
-    for i = 0, FADE_BYTES - 4, 4 do write_u32(FADE_BASE + i, fade_saved[i // 4 + 1]) end
-    for j = 0, 2 do write_u32(SLOT_BASE + 16 * j, saved_x[j + 1]) end
+    local anchors,fade_saved={},{}
+    for i=0,2 do anchors[i]=read_u32(SLOT_BASE+i*16) end
+    local span=to_int(anchors[2])-to_int(anchors[0])+to_int(anchors[1])-to_int(anchors[0])
+    for n=0,FADE_BYTES-4,4 do fade_saved[n]=read_u32(FADE_BASE+n) end
+    local ok,why=pcall(function()
+      for pass=1,math.ceil(count/3)-1 do
+        local first=pass*3;local extra=math.min(3,count-first)
+        for i=0,2 do for n=0,ENTRY-4,4 do
+          write_u32(p+LIST+i*ENTRY+n,entries[first+i] and entries[first+i][n] or 0)
+        end end
+        write_u32(p+COUNT,extra)
+        for i=0,2 do write_u32(SLOT_BASE+i*16,(to_int(anchors[i])+span*pass)&0xFFFFFFFF) end
+        fade_extra[pass]=fade_extra[pass] or {}
+        for n=0,FADE_BYTES-4,4 do write_u32(FADE_BASE+n,fade_extra[pass][n] or 0) end
+        if layout_ok then layout.homie_pass(pass) end
+        hud_pass=true;ctx:set_r(3,p);ctx:set_f(1,alpha);ctx:call_original();hud_pass=false
+        for n=0,FADE_BYTES-4,4 do fade_extra[pass][n]=read_u32(FADE_BASE+n) end
+      end
+    end)
+    hud_pass=false
+    write_u32(p+COUNT,count)
+    for n,v in pairs(saved) do write_u32(p+LIST+n,v) end
+    for n,v in pairs(fade_saved) do write_u32(FADE_BASE+n,v) end
+    for i=0,2 do write_u32(SLOT_BASE+i*16,anchors[i]) end
+    if not ok then error(why) end
   end
 end
 
 -- One owner for this native hook: relocation wraps every normal/extra pass.
 -- More Homies can still supply its own native passes when enabled separately.
 G.hook(HUD_HEADS,function(ctx)
-  local function draw()
+  (layout_ok and layout.draw_homies or function(_,fn) fn() end)(ctx,function()
     if H.draw_heads then H.draw_heads(ctx) else ctx:call_original() end
-  end
-  if LAYOUT_OK then LAYOUT.draw_homies(ctx, draw) else draw() end
+  end)
 end)
 
 -- Homies following you now.

@@ -3,8 +3,8 @@
 -- Edits the game's tables inside the player's own packfiles. The same tables
 -- live in misc.vpp_xbox2 and misc2.vpp_xbox2, so both are patched.
 --
---   vehicles.xtbl          Nitro_Capable (every car can take nitrous, only
---                          with Nitrous in every vehicle on), and the optional
+--   vehicles.xtbl          Nitro_Capable (every car can take nitrous; the
+--                          menu decides who may use it), and the optional
 --                          speed, torque and hitpoint settings
 --   weapons.xtbl           NPC_Damage, Trigger_Type (optional settings)
 --   spawn_info_ranks.xtbl  enemies' Hit_Points (optional setting)
@@ -15,32 +15,10 @@
 --                          give (free shopping, bulletproof ...); nothing
 --                          has them until you pick one
 --
--- Every number comes from [settings] in mod.ini; at their defaults nothing
--- changes. Everything else is switched live in the menu.
+-- Every number comes from [settings] in mod.ini; at their defaults only
+-- Nitro_Capable changes. Everything else is switched live in the menu.
 
 local PACKS = { "misc.vpp_xbox2", "misc2.vpp_xbox2" }
-
--- The clothing rows (Customize > Clothing mods) are start-up rows: the menu
--- saves them to saved_tweaks.ini straight away, and that wins over mod.ini.
-local saved_tweaks = {}
-do
-  local f = io.open(wml.mod_folder .. "/saved_tweaks.ini", "r")
-  if f then
-    for line in f:lines() do
-      local k, v = line:match("^%s*([%w_]+)%s*=%s*(.-)%s*$")
-      if k and not line:match("^%s*;") then saved_tweaks[k] = v end
-    end
-    f:close()
-  end
-end
-local function startup(key, default)
-  local v = saved_tweaks[key]
-  if v == "true" then return true elseif v == "false" then return false end
-  if key == "work_boots" and v then
-    return ({ ["Off"] = "off", ["Own shoe"] = "duplicate", ["Replace Hiking Boots"] = "replace" })[v] or default
-  end
-  return wml.setting(key, default)
-end
 
 local S = {
   uniform        = wml.setting("vehicle_uniform", false),
@@ -48,7 +26,7 @@ local S = {
   torque_per_kg  = wml.setting("vehicle_torque_per_kg", 0.45),
   reference      = wml.setting("vehicle_reference", "car_2dr_exoticsports01"),
   accel_mult     = wml.setting("vehicle_acceleration_multiplier", 1.0),
-  nitro_all      = startup("nitro_all", wml.setting("vehicle_nitrous_everywhere", false)),
+  nitro_all      = true,
   npc_health     = wml.setting("npc_health_multiplier", 1),
   melee_impulse  = wml.setting("melee_impulse_multiplier", 1),
   speed_mult     = wml.setting("vehicle_speed_multiplier", 1.0),
@@ -60,6 +38,7 @@ local S = {
   damage_mult    = wml.setting("damage_multiplier", 1),
   hitpoints_mult = wml.setting("vehicle_hitpoints_multiplier", 1),
   debug          = wml.setting("debug", false),
+  climb_in       = wml.setting("convertible_climb_in", true),
 }
 
 local function fmt(x)
@@ -166,6 +145,16 @@ local function patch_vehicles(xml)
         changed = changed + c
       end
     end
+    if S.climb_in then
+      -- Open tops (2.6.129): eleven models (Shogun, Nelson, Venom, Eiswolf ...) are marked to skip the
+      -- game's own convertible get-in and get-out ("we will not play the convertable enter/exit anims for
+      -- the convertable variations of this vehicle"), so with the top down you still went in by the door.
+      -- Locked Cars' "Climb In" means over the side: the game's gml1_dr_getin_conv (a foot 0.8 m up).
+      local c
+      block, c = block:gsub("<Ignore_Convertible_Enter_Exit>%s*Yes%s*</Ignore_Convertible_Enter_Exit>",
+        "<Ignore_Convertible_Enter_Exit>No</Ignore_Convertible_Enter_Exit>")
+      changed = changed + c
+    end
     if S.hitpoints_mult ~= 1 then
       if not block:find("<Max_Hitpoints>", 1, true) then
         block = block:gsub("(<Name>[^<]*</Name>)", "%1\n\t\t<Max_Hitpoints>5000</Max_Hitpoints>", 1)
@@ -253,29 +242,221 @@ local PLAYER_SET = [[
 			</_Editor>
 		</Skeleton_Set>
 ]]
+-- Troy's walk at the church (inner_crew.lua, churchStyles): the gang men's set with their "walk variant 6" as its walk.
+-- The clip is one GML1 already has in memory, with GML1's own footstep frames, so no file and no preload room is added.
+local TROY_SET = [[
+	<Skeleton_Set>
+		<Parent_Skeleton>GML1</Parent_Skeleton>
+		<Name>SRT_Troy</Name>
+		<Groups>
+			<Group>
+				<group>Default</group>
+				<States>
+					<State>
+						<ID>walk</ID>
+						<Animation>
+							<Filename>gml1_bs_ewalk_a.animx</Filename>
+							<Preload>True</Preload>
+							</Animation>
+						<Triggers>
+							<Trigger>
+								<Name>left-foot</Name>
+								<Frame>1</Frame>
+								</Trigger>
+							<Trigger>
+								<Name>right-foot</Name>
+								<Frame>18</Frame>
+								</Trigger>
+							</Triggers>
+						<Reactions></Reactions>
+						<IKs></IKs>
+						<Props></Props>
+						</State>
+					</States>
+				<Actions></Actions>
+				</Group>
+			</Groups>
+		<_Editor>
+			<Category>Entries</Category>
+			</_Editor>
+		</Skeleton_Set>
+]]
+-- Locked Cars' Slim Jim: sets of the mod's own that only the player is ever given, and only while
+-- working a Slim Jim down a car window (car_theft.lua). Each one's action is the Slim Jim move
+-- (assets/slim_jim/export_jim_anim.py) for one body build, in place of an unused PML1 walk/run
+-- variant's file (the "... XXX" states in PML1.xtbl: preloaded, never played), with the Slim Jim
+-- itself in the right hand. JIM_PROP is the items_3d.xtbl item whose mesh and texture are the
+-- Slim Jim's (skeleton_key, unused by the game: build_prop_smesh.py, written below). It rides the
+-- R-HandProp bone, which the move puts on the Slim Jim's own frame; it's gone once it's in the
+-- back pocket. EndFrame counts the take's frames, 30 a second (half the file's keys: the stock phone answer's
+-- prop ends at 28 of 56 keys, the nightstick idle's at 135 of 270, the bong's at 120 of 244), so 172 of 194
+-- (slim_jim_timing.json "pocketed"; 2.6.112-2.6.115 had 372, past the end; 2.6.116 202 of 218).
+local JIM_PROP, JIM_PROP_END = "skeleton_key", 184
+-- 2.6.125: the window smash take (assets/window_smash, window_smash.anim_xbox2) takes the female build's slot and
+-- plays as its own set's action, no prop (SRT_Smash; car_theft.lua smash()). Kept out of the packs in 2.6.123/124
+-- (copied into low memory and played as a file) its track was gone at once and nothing moved; this is the way the
+-- Slim Jim's moves already play in game. Women use the men's takes (stock or Fat). 2.6.133: pml1_bs_walk_e holds the
+-- tall cars' take (SRT_SlimJim_Tall, a 1.24 m seal); the four files fit the room of the four clips they replace
+-- (preload.vpp must not grow). 2.6.134: one Slim Jim take per window height, each for a middling build: low cars
+-- (SRT_SlimJim_Low, 0.74 m, in place of the Fat take), cars (1.00) and tall ones (1.24); the smash file holds its
+-- three heights itself (window_smash.lua).
+local JIM_TAKES = {
+  { "SRT_SlimJim", "pml1_bs_walk_m" }, { "SRT_SlimJim_Low", "pml1_bs_run_e" },
+  { "SRT_SlimJim_Tall", "pml1_bs_walk_e" },
+  { "SRT_Smash", "pml1_bs_walk_f", src = "window_smash.anim_xbox2", prop = false },
+}
+local JIM_ONE = [[
+	<Skeleton_Set>
+		<Parent_Skeleton>GML1</Parent_Skeleton>
+		<Name>@SET@</Name>
+		<Groups>
+			<Group>
+				<group>Default</group>
+				<States></States>
+				<Actions>
+					<Action>
+						<ID>sit Deal Drugs</ID>
+						<Animation>
+							<Filename>@FILE@.animx</Filename>
+							<Preload>True</Preload>
+							</Animation>
+						<Triggers></Triggers>
+						<Reactions></Reactions>
+						<IKs></IKs>
+						<Props>@PROPS@</Props>
+						</Action>
+					</Actions>
+				</Group>
+			</Groups>
+		<_Editor>
+			<Category>Entries</Category>
+			</_Editor>
+		</Skeleton_Set>
+]]
+local JIM_PROP_ROW = [[
+
+							<Prop>
+								<Name>@PROP@</Name>
+								<AttachPoint>Right Hand</AttachPoint>
+								<StartFrame>0</StartFrame>
+								<EndFrame>@END@</EndFrame>
+								</Prop>
+							]]
+local JIM_SET = ""
+for _, t in ipairs(JIM_TAKES) do
+  local props = t.prop == false and "" or JIM_PROP_ROW:gsub("@PROP@", JIM_PROP):gsub("@END@", tostring(JIM_PROP_END))
+  JIM_SET = JIM_SET .. JIM_ONE:gsub("@SET@", t[1]):gsub("@FILE@", t[2]):gsub("@PROPS@", (props:gsub("%%", "%%%%")))
+end
+
+-- The Slim Jim's files: the move (one per build) over the unused walk/run variants in preload.vpp_xbox2,
+-- and the prop's mesh and texture over skeleton_key's (in preload_lower and smesh, the same files in each).
+-- Only written when every one of them is in the mod folder, so the sets above never point at a half-done move.
+--
+-- preload.vpp_xbox2 is a condensed pack: starting a game unpacks all of it into one heap (0x827DD668), and the
+-- size is checked first (0x826502D8, its header +0x164). When it doesn't fit, the game calls XLaunchNewImage
+-- (0x82717340, back to the dashboard), which on this PC build never returns: an endless loading screen. 2.6.112's
+-- moves were 48 KB bigger than the clips they replaced and did exactly that. So the moves together may never be
+-- bigger than the four stock clips (sizes below, 64-byte steps as the pack lays them out); otherwise they aren't
+-- written at all and the Slim Jim sets aren't added (the game loads; the Slim Jim plays no move).
+local JIM_MOVES = false
+local JIM_STOCK_BYTES = { pml1_bs_walk_m = 23472, pml1_bs_run_e = 26228, pml1_bs_walk_f = 7796, pml1_bs_walk_e = 6456 }
+-- The prop goes in preload_lower, which is also loaded at every game start: 2.6.112's mesh (381 KB) and texture
+-- (299 KB) there, 10 and 3 times the skeleton key's, were the other half of the endless loading screen (the moves
+-- alone, cut to size in 2.6.114, still hung). A bigger .peg in a preloaded pack is the known cause on
+-- saintsrowmods. So the prop's files may never be bigger than the stock pair they replace, read from the pack itself.
+-- mod.ini slim_jim_files = false writes none of the Slim Jim's files (no move, no prop: the 2.6.111 game).
+do
+ if not wml.setting("slim_jim_files", true) then
+  wml.log("Slim Jim: files off in mod.ini (slim_jim_files = false): no move, no prop")
+ else
+  local function read(name)
+    local f = io.open(wml.mod_folder .. "/" .. name, "rb")
+    if not f then return nil end
+    local data = f:read("*a"); f:close()
+    return data
+  end
+  local files, missing = {}, {}
+  local function step(n) return (n + 63) // 64 * 64 end
+  local moves, new_bytes, stock_bytes = {}, 0, 0
+  for _, t in ipairs(JIM_TAKES) do
+    local src = t.src or ("slim_jim_" .. t[2] .. ".anim_xbox2")
+    local d = read(src)
+    if d and d:sub(1, 4) == "MINA" and JIM_STOCK_BYTES[t[2]] then
+      moves[#moves + 1] = { "preload.vpp_xbox2", t[2] .. ".anim_xbox2", d }
+      new_bytes, stock_bytes = new_bytes + step(#d), stock_bytes + step(JIM_STOCK_BYTES[t[2]])
+    else missing[#missing + 1] = src end
+  end
+  if #missing == 0 and new_bytes > stock_bytes then
+    wml.log(string.format("Slim Jim: moves NOT written: %d bytes, the clips they'd replace are %d (preload.vpp must not grow: the game would never finish loading)", new_bytes, stock_bytes))
+    moves = {}
+  end
+  for _, f in ipairs(moves) do files[#files + 1] = f end
+  local mesh, tex = read("slim_jim_prop.smesh_xbox2"), read("slim_jim_prop.peg_xbox2")
+  local function stock_size(name)
+    local ok, d = pcall(wml.packfile_read, "preload_lower.vpp_xbox2", name)
+    return ok and d and #d or nil
+  end
+  local mesh_room, tex_room = stock_size("skeletonkey.smesh_xbox2"), stock_size("skeletonkey.peg_xbox2")
+  if mesh and tex and not (mesh_room and tex_room and #mesh <= mesh_room and #tex <= tex_room) then
+    wml.log(string.format("Slim Jim: prop NOT written: mesh %d bytes (room %s), texture %d (room %s); preloaded files must not grow",
+      #mesh, tostring(mesh_room), #tex, tostring(tex_room)))
+    mesh, tex = nil, nil
+    missing[#missing + 1] = "a prop no bigger than the skeleton key's"
+  end
+  if not (mesh and tex) then
+  elseif mesh:sub(1, 4) == "BK\208\13" and tex:sub(1, 4) == "VKEG" then
+    for _, pack in ipairs({ "preload_lower.vpp_xbox2", "smesh.vpp_xbox2" }) do
+      files[#files + 1] = { pack, "skeletonkey.smesh_xbox2", mesh }
+      files[#files + 1] = { pack, "skeletonkey.peg_xbox2", tex }
+    end
+  else missing[#missing + 1] = "slim_jim_prop.smesh_xbox2 / .peg_xbox2" end
+  if not (mesh and tex) and #missing == 0 then missing[#missing + 1] = "slim_jim_prop.smesh_xbox2 / .peg_xbox2" end
+  if #missing > 0 then
+    wml.log("Slim Jim: not written, missing " .. table.concat(missing, ", "))
+  else
+    local done, moved = 0, 0
+    for _, f in ipairs(files) do
+      local ok, err = pcall(wml.packfile_write, f[1], f[2], f[3])
+      if ok then
+        done = done + 1
+        if f[1] == "preload.vpp_xbox2" then moved = moved + 1 end
+      else wml.log("Slim Jim: " .. f[1] .. " " .. f[2] .. ": " .. tostring(err)) end
+    end
+    JIM_MOVES = moved == #JIM_TAKES
+    wml.log(string.format("Slim Jim: %d of %d files written (%d moves, %d of %d bytes of preload room; the prop's mesh and texture)",
+      done, #files, moved, new_bytes, stock_bytes))
+  end
+ end
+end
+
 local function patch_anim_sets(xml)
-  if xml:find("<Name>SRT_Player</Name>", 1, true) then return xml, 0 end
+  local has_jim = not JIM_MOVES or xml:find("<Name>SRT_SlimJim</Name>", 1, true)   -- no moves written: no Slim Jim sets
+  local has_troy = xml:find("<Name>SRT_Troy</Name>", 1, true)
+  if xml:find("<Name>SRT_Player</Name>", 1, true) and has_jim and has_troy then return xml, 0 end
+  local add = (xml:find("<Name>SRT_Player</Name>", 1, true) and "" or PLAYER_SET) .. (has_troy and "" or TROY_SET) .. (has_jim and "" or JIM_SET)
   local at = xml:find("</Table>", 1, true)
   if not at then return xml, 0 end
   -- Back to the start of the line holding </Table>.
   local line = at
   while line > 1 and xml:sub(line - 1, line - 1) ~= "\n" do line = line - 1 end
-  return xml:sub(1, line - 1) .. PLAYER_SET .. xml:sub(line), 1
+  return xml:sub(1, line - 1) .. add .. xml:sub(line), 1
 end
 
 -- ---------------------------------------------------------- HUD images
 --
 -- New pictures in cells of the HUD sheets the game leaves empty, so every
 -- existing picture keeps its place. hud_sheet_11 (the homie heads): No
--- Render heads (her / him) for homies without a head picture and a yellow
--- minimap dot for Vice Kings on your side. hud_sheet_10: heads for gang
+-- Render heads (her / him) for homies without a head picture and a white
+-- minimap dot (features.lua tints it: Vice Kings on your side yellow, Locked
+-- Cars witnesses white). hud_sheet_10: heads for gang
 -- members you recruit (Vice Kings, Los Carnales, Rollerz; his and hers) and
 -- the co-op player's logo. hud_images.bin holds the compressed 4x4 blocks
 -- (built by build_heads_patch.py from the sheets themselves).
 local HUD_IMAGES = {
+  { "hud_sheet_fades", "recruit_story_lin", 96, 40, 64, 64 },   -- lin_head.bin (tools/build_lin_head.py)
   { "hud_sheet_11", "recruit_norender_f", 128, 448, 64, 64 },
   { "hud_sheet_11", "recruit_norender_m", 192, 448, 64, 64 },
-  { "hud_sheet_11", "map_other_blip_yellow", 192, 0, 48, 48 },
+  { "hud_sheet_11", "map_other_blip_white", 192, 0, 48, 48 },
   { "hud_sheet_10", "recruit_vicekingz_m", 256, 320, 64, 64 },
   { "hud_sheet_10", "recruit_vicekingz_f", 320, 320, 64, 64 },
   { "hud_sheet_10", "recruit_carnales_m", 384, 320, 64, 64 },
@@ -311,6 +492,8 @@ local HUD_IMAGES = {
   { "hud_sheet_08", "srt_respect_3", 456, 336, 32, 32 },
   { "hud_sheet_10", "srt_brush_right", 448, 384, 64, 64 },
 }
+for _,im in ipairs(require("map_assets")) do HUD_IMAGES[#HUD_IMAGES+1]=im end
+for _,im in ipairs(require("e3_assets")) do HUD_IMAGES[#HUD_IMAGES+1]=im end
 local function patch_hud_sheets(peg, filename)
   local file = io.open(wml.mod_folder .. "/" .. filename, "rb")
   if not file then return peg, 0 end
@@ -332,14 +515,14 @@ local function patch_hud_sheets(peg, filename)
     local w, h, count = string.unpack(">I2I2I4", bin, at + 16)
     at = at + 24
     local s = sheets[sheet]
-    if s and s[2] == w and s[3] == h and s[4] == 0x191 then
+    if s and s[2] == w and s[3] == h and (s[4] == 0x191 or s[4] == 0x192) then
       for i = 0, count - 1 do
         local base = at + i * 20
         recs[#recs + 1] = { s[1] + string.unpack(">I4", bin, base), bin:sub(base + 4, base + 19) }
       end
       total = total + count
     else
-      wml.log("HUD images: " .. sheet .. " isn't the expected " .. w .. "x" .. h .. " DXT3; left alone")
+      wml.log("HUD images: " .. sheet .. " isn't the expected " .. w .. "x" .. h .. " DXT3/DXT5; left alone")
     end
     at = at + count * 20
   end
@@ -377,10 +560,47 @@ do
     local new, n = patch_hud_sheets(peg, "hud_images.bin")
     local polished, more = patch_hud_sheets(new, "hud_polish.bin")
     new, n = polished, n + more
+    local hybrid, count = patch_hud_sheets(new, "map_hud.bin")
+    new, n = hybrid, n + count
+    local e3, extra = patch_hud_sheets(new, "e3_hud.bin")
+    new, n = e3, n + extra
+    local lin, head = patch_hud_sheets(new, "lin_head.bin")
+    new, n = lin, n + head
     if n > 0 then
       wml.packfile_write("pegfiles.vpp_xbox2", "interface-backend.peg_xbox2", new)
       wml.log("pegfiles.vpp_xbox2: interface-backend.peg_xbox2 - " .. n .. " blocks of new HUD pictures")
     end
+  end
+end
+
+-- ------------------------------------------------------------- Compacta
+--
+-- Compacta Bold and Light and the money icons (tools/build_compacta_font.py) go
+-- in place of px_thinvar, a font in the pack that the game never loads: only the
+-- Limited Weapons & Cash Storage switch ever loads it.
+do
+  local function read(name)
+    local f = io.open(wml.mod_folder .. "/" .. name, "rb")
+    if not f then return nil end
+    local data = f:read("*a"); f:close()
+    return data
+  end
+  local vf3, peg = read("compacta.vf3_xbox2"), read("compacta.peg_xbox2")
+  if vf3 and peg then
+    local ok, err = pcall(function()
+      wml.packfile_write("misc.vpp_xbox2", "px_thinvar.vf3_xbox2", vf3)
+      wml.packfile_write("misc.vpp_xbox2", "px_thinvar.peg_xbox2", peg)
+    end)
+    wml.log(ok and "misc.vpp_xbox2: px_thinvar is the baked Compacta" or ("Compacta: " .. tostring(err)))
+  end
+  -- The Locked Cars pictures (tools/build_carfx_font.py), the same way, as another font nothing loads.
+  local fx_vf3, fx_peg = read("carfx.vf3_xbox2"), read("carfx.peg_xbox2")
+  if fx_vf3 and fx_peg then
+    local ok, err = pcall(function()
+      wml.packfile_write("misc.vpp_xbox2", "ige_small.vf3_xbox2", fx_vf3)
+      wml.packfile_write("misc.vpp_xbox2", "ige_small.peg_xbox2", fx_peg)
+    end)
+    wml.log(ok and "misc.vpp_xbox2: ige_small is the Locked Cars pictures" or ("Locked Cars pictures: " .. tostring(err)))
   end
 end
 
@@ -473,38 +693,12 @@ end
 
 -- Juiced bank startup replacement withdrawn in 1.9.26: save-load recovery.
 
--- Medium Parted 02 (Saints Row 2) in place of Flat Top, Lightning. WML only
--- replaces files a pack already has, and the game wears a piece only if
--- player_cust.xtbl lists its mesh and variant - so the SR2 hair goes into
--- Flat Top B's own files (its mesh, texture and both morphs, in the mesh and
--- morph streams) and keeps that item's ids. sr2_hair in mod.ini.
-do
-  local folder=wml.mod_folder.."/hair_port/"
-  local function file(name)
-    local f=io.open(folder..name,"rb");local d=f and f:read("a");if f then f:close() end;return d
-  end
-  local files={
-    {"cmesh_stream.vpp_xbox2","htop_flattopb.cmesh_xbox2","htop_sr2partedm02.cmesh_xbox2"},
-    {"cmesh_stream.vpp_xbox2","htop_flattopb.peg_xbox2","htop_sr2partedm02.peg_xbox2"},
-    {"cmesh_stream.vpp_xbox2","htop_flattopb_pc.morph_xbox2","htop_sr2partedm02_pc.morph_xbox2"},
-    {"morph_stream.vpp_xbox2","htop_flattopb_pc.morph_xbox2","htop_sr2partedm02_pc.morph_xbox2"},
-    {"morph_stream.vpp_xbox2","htop_flattopb_car_pc.morph_xbox2","htop_sr2partedm02_car_pc.morph_xbox2"},
-  }
-  local ready=true
-  for _,f in ipairs(files) do f[4]=file(f[3]);ready=ready and f[4]~=nil end
-  if startup("sr2_hair",false) and ready then
-    local ok,err=pcall(function() for _,f in ipairs(files) do wml.packfile_write(f[1],f[2],f[4]) end end)
-    wml.log(ok and "Medium Parted 02: in place of Flat Top, Lightning" or ("Medium Parted 02: "..tostring(err)))
-  end
-end
-
 -- Names shown in the game (US_Strings.txt: UTF-16, KEY=Text per line, then
 -- the number of entries). Only existing keys get new text, so the count
 -- stays right - a line added after it broke every string in the game.
 do
   local names={}
-  if startup("sr2_hair",false) then names.CUST_ITEM_FLAT_TOP_DESIGN_A="Medium Parted" end
-  if startup("playa_choice",false) then names.CUST_ITEM_SHIRT_AZZURE="Cropped Football Jersey" end
+  if wml.setting("playa_choice",true) then names.CUST_ITEM_SHIRT_AZZURE="Cropped Football Jersey" end
   local function utf16(s) return (s:gsub(".","%0\0")) end
   for _,pack in ipairs({"misc.vpp_xbox2","misc2.vpp_xbox2"}) do
     local text=wml.packfile_read(pack,"US_Strings.txt")
@@ -533,7 +727,7 @@ do
   end
 
   local items,stores=file("items.xml"),file("customization_stores.xtbl")
-  if startup("playa_choice",false) and items and stores then
+  if wml.setting("playa_choice",true) and items and stores then
     for _,name in ipairs({"misc.vpp_xbox2","misc2.vpp_xbox2"}) do
       local xml=wml.packfile_read(name,"customization_items.xtbl")
       if xml and not xml:find("<!-- playa choice -->",1,true) then
@@ -576,7 +770,7 @@ end
 --   replace    the Hiking Boots look like them (the stock files replaced)
 --   off        nothing
 do
-  local mode=tostring(startup("work_boots","off")):lower()
+  local mode=tostring(wml.setting("work_boots","replace")):lower()
   local folder=wml.mod_folder.."/work_boots/"
   local STREAM="cmesh_stream.vpp_xbox2"
   local function read(name)
@@ -632,4 +826,47 @@ do
       end
     end
   end
+end
+
+-- Always-on map textures with native read-only diagnostics.
+require("map_4k_patch").apply()
+
+-- ------------------------------------------------- police on the streets
+-- The game has an ambient police group, "Default Group - Police" (officers on foot and patrol
+-- cars), that no area lists: police only came when you were wanted. Every area lists it now, at
+-- police_on_the_streets (its day chance; nights a quarter more; 0 leaves the game's own) and no
+-- more than police_on_the_streets_cap of them at once.
+do
+  local chance = tonumber(wml.setting("police_on_the_streets", 0.3)) or 0
+  local cap = math.floor(tonumber(wml.setting("police_on_the_streets_cap", 2)) or 2)
+  if chance > 0 and cap > 0 then
+    for _, pack in ipairs({ "misc.vpp_xbox2", "misc2.vpp_xbox2" }) do
+      local xml = wml.packfile_read(pack, "spawn_info_categories.xtbl")
+      if xml then
+        local nl = xml:find("\r\n", 1, true) and "\r\n" or "\n"
+        local entry = "\t<Group>" .. nl .. "\t\t\t\t<Name>Default Group - Police</Name>" .. nl
+          .. "\t\t\t\t<DayChance>" .. fmt(chance) .. "</DayChance>" .. nl
+          .. "\t\t\t\t<NightChance>" .. fmt(math.min(1, chance * 1.25)) .. "</NightChance>" .. nl
+          .. "\t\t\t\t<DayCap>" .. cap .. "</DayCap>" .. nl .. "\t\t\t\t<NightCap>" .. cap .. "</NightCap>" .. nl
+          .. "\t\t\t\t</Group>" .. nl .. "\t\t\t"
+        local added = 0
+        xml = xml:gsub("(<Groups>)(.-)(</Groups>)", function(open, body, close)
+          if body:find("Group - Police", 1, true) then return nil end
+          added = added + 1
+          return open .. body .. entry .. close
+        end)
+        if added > 0 then
+          wml.packfile_write(pack, "spawn_info_categories.xtbl", xml)
+          wml.log(pack .. ": police on the streets in " .. added .. " areas (chance " .. fmt(chance) .. ", up to " .. cap .. ")")
+        end
+      end
+    end
+  end
+end
+
+require("sr2_style_patch").apply()
+require("phone_font").apply()
+do
+ local ok,why=pcall(function() require("lin_preview")() end)
+ if not ok then wml.log("Lin (Saints) preview unavailable: "..tostring(why)) end
 end

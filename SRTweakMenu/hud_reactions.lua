@@ -25,6 +25,8 @@ local function running()
 end
 function R.emit(kind,now,event)
  if not running() or (C.values[kind..'_intensity'] or 0)<=0 then return false end
+ if (C.preview or C.values.design)==4 then return false end
+ if ((C.preview or C.values.design)==3 or (C.preview or C.values.design)==5) and kind~='blast' then return false end
  local p=G.player();local handle=r32(p+68)
  if R.owner and (R.owner~=p or R.handle~=handle) then R.reset() end
  R.owner,R.handle=p,handle
@@ -47,7 +49,7 @@ function R.offset(now)
  local x,y=0,0
  for i=#R.events,1,-1 do
   local e=R.events[i];local age=now-e.at;local gain=(C.values[e.kind..'_intensity'] or 0)/100
-  if age<0 or age>1.4 or gain<=0 then table.remove(R.events,i)
+  if age<0 or age>1.4 or gain<=0 or (C.preview or C.values.design)==4 or (((C.preview or C.values.design)==3 or (C.preview or C.values.design)==5) and e.kind~='blast') then table.remove(R.events,i)
   else
    local dx,dy
    if e.kind=='blast' then dx,dy=P.blast({},e,now)
@@ -68,7 +70,7 @@ G.hud_fire=function(ctx)
  local info=G.pointer_ok(ammo) and r32(ammo+8) or 0
  local before=G.pointer_ok(ammo) and r32(ammo+16) or 0
  local kind=R.names[name(info)]
- local bullet=G.pointer_ok(info) and r32(info+100)==0
+ local bullet=kind and kind~='rpg' and kind~='platinum_rpg' and kind~='grenade' and kind~='pipe'
  ctx:call_original()
  if bullet and kind and before>0 and r32(ammo+16)<before then R.emit(kind,os.clock()) end
 end

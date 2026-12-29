@@ -1,0 +1,73 @@
+-- SR Tweak Menu - where the Slim Jim and the window smash line up on each vehicle, in car-local metres
+-- (y up from the car's own position, z forward): { belt line (the side window's bottom edge), driver seat z,
+-- driver seat x out from the middle }. Built by work_car/build_car_doors.py from the .car_xbox2 files
+-- (38 of 67 belt lines measured on the body, the rest the seat + 0.29).
+return {
+  sp_derbycar02 = { -0.25, 0.21, 0.40 },
+  suv_4dr_03 = { 0.13, 0.20, 0.48 },   -- belt from the seat
+  car_2dr_compact01 = { 0.24, -0.27, 0.47 },   -- belt from the seat
+  car_2dr_compact03 = { 0.11, -0.02, 0.41 },
+  car_2dr_compact04 = { 0.06, -0.10, 0.35 },
+  car_2dr_compact05 = { 0.01, 0.15, 0.27 },   -- belt from the seat
+  car_2dr_compact06 = { -0.25, -0.12, 0.44 },
+  car_2dr_exolux01 = { -0.04, 0.05, 0.34 },
+  car_2dr_exoticsports01 = { 0.17, 0.15, 0.44 },
+  car_2dr_exoticsports02 = { 0.03, 0.06, 0.49 },   -- belt from the seat
+  car_2dr_exoticsports03 = { 0.50, -0.10, 0.42 },
+  car_2dr_exoticsports04 = { 0.05, -0.17, 0.47 },
+  car_2dr_luxury01 = { 0.32, -0.28, 0.40 },
+  car_2dr_luxury02 = { 0.30, 0.13, 0.46 },
+  car_2dr_luxury04 = { 0.07, 0.14, 0.37 },
+  car_2dr_muscle01 = { 0.40, 0.09, 0.40 },
+  car_2dr_muscle02 = { 0.04, 0.09, 0.46 },   -- belt from the seat
+  car_2dr_muscle03 = { 0.07, -0.12, 0.41 },
+  car_2dr_sports03 = { 0.09, -0.49, 0.41 },
+  car_2dr_sports04 = { -0.03, -0.15, 0.69 },   -- belt from the seat
+  car_2dr_sports05 = { -0.03, -0.46, 0.46 },
+  car_2dr_standard02 = { 0.06, -0.16, 0.46 },
+  car_2dr_standard03 = { -0.00, 0.22, 0.48 },
+  car_2dr_standard04 = { 0.13, 0.10, 0.37 },   -- belt from the seat
+  car_4dr_classic01 = { 0.08, 0.25, 0.37 },   -- belt from the seat
+  car_4dr_exoticluxury01 = { 0.17, 0.31, 0.45 },
+  car_4dr_irs01 = { -0.22, 0.23, 0.47 },
+  car_4dr_lowrider01 = { 0.03, 0.37, 0.44 },   -- belt from the seat
+  car_4dr_luxury01 = { 0.07, 0.12, 0.44 },
+  car_4dr_luxury03 = { -0.06, 0.14, 0.50 },
+  car_4dr_luxury04 = { 0.05, 0.31, 0.40 },   -- belt from the seat
+  car_4dr_luxury05 = { 0.07, 0.13, 0.42 },   -- belt from the seat
+  car_4dr_police01 = { -0.22, 0.29, 0.47 },
+  car_4dr_sports01 = { 0.34, 0.15, 0.44 },
+  car_4dr_standard02 = { -0.10, 0.05, 0.47 },   -- belt from the seat
+  car_4dr_standard03 = { 0.01, 0.28, 0.35 },   -- belt from the seat
+  car_4dr_standard05 = { -0.25, 0.24, 0.47 },
+  car_4dr_standard08 = { 0.08, 0.14, 0.20 },   -- belt from the seat
+  car_4dr_std01 = { -0.02, 0.13, 0.40 },   -- belt from the seat
+  car_4dr_std06 = { 0.30, 0.35, 0.39 },
+  car_4dr_taxi01 = { 0.03, 0.18, 0.48 },
+  minivan_4dr_01 = { 0.02, 0.57, 0.36 },
+  minivan_4dr_02 = { 0.03, 0.39, 0.53 },
+  sp_ambulance01 = { 0.17, 1.44, 0.57 },   -- belt from the seat
+  sp_backhoe01 = { -0.02, -0.61, 0.00 },
+  sp_bagcart01 = { 0.18, 1.22, 0.36 },   -- belt from the seat
+  sp_bulldozer01 = { 0.48, 0.36, 0.01 },
+  sp_derbycar01 = { 0.28, 0.37, 0.46 },
+  sp_dlvry_truck01 = { 0.37, 1.40, 0.52 },   -- belt from the seat
+  sp_forklift01 = { 0.33, -0.02, 0.00 },   -- belt from the seat
+  sp_hearse01 = { 0.02, 0.11, 0.44 },   -- belt from the seat
+  sp_metermaid01 = { 0.15, 0.45, 0.05 },   -- belt from the seat
+  suv_4dr_04 = { 0.07, 0.18, 0.40 },
+  suv_4dr_05 = { 0.13, 0.33, 0.43 },
+  suv_4dr_fbi01 = { 0.16, 0.46, 0.49 },
+  suv_4dr_luxury01 = { 0.10, 0.73, 0.52 },   -- belt from the seat
+  suv_4dr_luxury05 = { 0.14, 0.27, 0.60 },
+  suv_4dr_luxury06 = { -0.00, 0.09, 0.31 },   -- belt from the seat
+  truck_2dr_armored01 = { 0.31, 0.80, 0.48 },   -- belt from the seat
+  truck_2dr_classic01 = { 0.07, 0.39, 0.39 },   -- belt from the seat
+  truck_2dr_mail01 = { 0.08, 0.59, 0.55 },   -- belt from the seat
+  truck_2dr_pickup02 = { -0.05, 0.57, 0.41 },
+  truck_2dr_pickup03 = { 0.29, 1.00, 0.00 },   -- belt from the seat
+  van_4dr_01 = { 0.16, 1.01, 0.47 },   -- belt from the seat
+  van_4dr_news01 = { 0.03, 1.07, 0.47 },
+  wagon_4dr_01 = { 0.01, 0.22, 0.39 },
+  wagon_4dr_sprt01 = { 0.07, 0.12, 0.33 },   -- belt from the seat
+}

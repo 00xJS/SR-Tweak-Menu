@@ -56,6 +56,7 @@ function R.mesh(mesh,p)
  -- Worn pieces are named like 'hbear_bushyb.cmeshx' (as body_gender.lua's B.name);
  -- without stripping '.cmeshx' no facial-hair bank ever matched (2.5.7 in game).
  name=name:gsub('%.cmesh_xbox2$',''):gsub('%.cmesh_pc$',''):gsub('%.cmeshx$',''):gsub('_pc_facial$',''):gsub('_pc$','')
+ if name:match('^heyeb_sr2_%d%d$') then name='heyeb_a' end
  return C.banks[name] and name or nil
 end
 function R.playing(p)

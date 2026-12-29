@@ -75,7 +75,8 @@ function FC.flying() return FC.on and FC.mode == FLY end
 
 -- Fly, or play from the shot (Fixed / Tracking). Can be set while off: it
 -- is then used when the free camera starts.
-function FC.set_mode(m)
+-- once: only for this flight (Enter / A), the mode picked in the menu comes back after it.
+function FC.set_mode(m, once)
   m = (m == FIXED or m == TRACK) and m or FLY
   if FC.on and m ~= FC.mode then
     pcall(wml.mouse_look)        -- no turn carried over from flying
@@ -86,6 +87,13 @@ function FC.set_mode(m)
     hold_keys(m == FLY)
   end
   FC.mode = m
+  if not once then FC.picked = m end
+end
+-- The row says on and the camera is not: all tweaks were off for a while, or it could not start then.
+function FC.keep(ctx, F)
+  if FC.on or not F.enabled or not F.items.free_cam.v or not FC.enter(ctx) then return false end
+  FC.set_mode(F.items.cam_mode.v)
+  return true
 end
 
 local function put_pose(pos, r, u, f)
@@ -96,6 +104,12 @@ end
 -- Before the game update: while flying, the game sees the camera where it
 -- was when flying started, so your character doesn't turn to follow it.
 function FC.before_update()
+  -- (a fixed view: the same, so your character doesn't turn towards it)
+  if FC.fixed and FC.orbiting and read_u32(CAM) == MODE_FREE then
+    local sv = FC.saved
+    put_pose(sv.pos, sv.r, sv.u, sv.f)
+    return
+  end
   if not FC.on or read_u32(CAM) ~= MODE_FREE then return end
   if FC.mode == FLY then
     local sv = FC.saved
@@ -123,9 +137,14 @@ G.hook(RAIN, function(ctx)
 end)
 
 function FC.enter(ctx)
-  if FC.on then return true end
+  if require("snapshot").active(FC) or require("snapshot").creator_camera() then return false end
+  if FC.on and (read_u32(CAM)==MODE_FREE or mode_in_stack()) then return true end
+  if FC.on then FC.exit(ctx) end
   -- (cutscenes too: the free camera goes on top of the cutscene's own)
-  if G.player() == 0 or G.in_front_end() or G.screen_up() then return false end
+  if wml.read_u8(G.MULTIPLAYER)~=0 or G.in_front_end() or (not G.in_cutscene() and (G.player()==0 or (G.screen_up() and read_u32(0x82B3106C)==0))) then return false end
+  -- The fitting room and the trunk use the same camera mode: theirs goes first.
+  if FC.orbiting then FC.fixed = nil; FC.orbit(ctx, false) end
+  if read_u32(CAM+36)>=8 then return false end
   FC.saved = { pos = get(CAM + 44), r = get(CAM + 80), u = get(CAM + 92), f = get(CAM + 104),
                fov = read_f32(CAM + 188), wfov = read_f32(CAM + 192) }
   FC.pos = get(CAM + 44)
@@ -141,12 +160,16 @@ function FC.enter(ctx)
   FC.why = nil
   FC.prev_a = true               -- the A / Enter that opened it doesn't count
   FC.on = true
+  FC.cutscene=G.in_cutscene()
+  FC.was_mission=read_u32(0x82B3106C)~=0
   return true
 end
 
 function FC.exit(ctx)
   if not FC.on then return end
   FC.on = false
+  FC.mode, FC.gone = FC.picked or FC.mode, true
+  FC.was_mission=nil
   if mode_in_stack() then
     -- Start the normal camera from where it was before.
     put(CAM + 44, FC.saved.pos); put(CAM + 56, FC.saved.pos)
@@ -197,6 +220,7 @@ function FC.orbit(ctx, on, facing, opts)
     FC.orbiting = true
   else
     FC.orbiting = false
+    FC.fixed = nil
     if mode_in_stack() then
       put(CAM + 44, FC.saved.pos); put(CAM + 56, FC.saved.pos)
       put(CAM + 80, FC.saved.r); put(CAM + 92, FC.saved.u); put(CAM + 104, FC.saved.f)
@@ -209,11 +233,36 @@ function FC.orbit(ctx, on, facing, opts)
   return FC.orbiting
 end
 
+-- A view that stays put, on the same camera: pose = { pos = { x, y, z }, look = { x, y, z } }
+-- from the world, at the game's own field of view. Call again to change it; nil for the
+-- normal camera back. Returns whether it's up.
+function FC.shot(ctx, pose)
+  if not pose then
+    if FC.fixed then FC.fixed = nil; FC.orbit(ctx, false) end
+    return false
+  end
+  FC.fixed = pose
+  local up = FC.orbit(ctx, true)
+  if not up then FC.fixed = nil end
+  return up == true
+end
+
 local function update_orbit(ctx)
   local p = G.player()
   if p == 0 or G.in_front_end() or G.in_cutscene() or G.screen_up() or read_u32(CAM) ~= MODE_FREE then
     FC.orbit(ctx, false)
     return false
+  end
+  if FC.fixed then
+    pcall(wml.mouse_look)        -- (no turn builds up for afterwards)
+    local pos, look = FC.fixed.pos, FC.fixed.look
+    local dx, dy, dz = look[1] - pos[1], look[2] - pos[2], look[3] - pos[3]
+    local r, u, f = rows(math.atan(dx, dz), math.atan(dy, math.sqrt(dx * dx + dz * dz)))
+    put_pose(pos, r, u, f)
+    local fov = FC.saved.fov
+    if not (fov > 5 and fov < 170) then fov = 70 end
+    write_f32(CAM + 192, fov); write_f32(CAM + 188, fov)
+    return true
   end
   local now = os.clock()
   local dt = math.max(0, math.min(0.05, now - FC.clock))
@@ -276,14 +325,28 @@ function FC.update(ctx, paused)
   if FC.orbiting then update_orbit(ctx) return true end
   if not FC.on then return true end
   local p = G.player()
-  if p == 0 or G.in_front_end() or G.screen_up() or read_u32(CAM) ~= MODE_FREE then
+  local scene=G.in_cutscene()
+  local mission=read_u32(0x82B3106C)~=0
+  local replay=scene or FC.cutscene or mission or FC.was_mission
+  FC.was_mission=mission
+  FC.cutscene=scene
+  local blocked=wml.read_u8(G.MULTIPLAYER)~=0 or G.in_front_end() or (not scene and (p==0 or G.screen_up()))
+  -- Replay cameras can take the top slot without removing our entry.
+  -- Keep the flown pose without stacking another copy of mode 5.
+  if replay and not G.in_front_end() and wml.read_u8(G.MULTIPLAYER)==0 and p~=0 then blocked=false end
+  if not blocked and replay and read_u32(CAM)~=MODE_FREE and not mode_in_stack() and read_u32(CAM+36)<8 then
+    G.call(ctx,PUSH,{MODE_FREE})
+  end
+  FC.cutscene=scene
+  if blocked or (read_u32(CAM)~=MODE_FREE and not (replay and mode_in_stack())) then
     FC.exit(ctx)
     return false
   end
   local now = os.clock()
   local dt = math.max(0, math.min(0.05, now - FC.clock))
   FC.clock = now
-  local px, py, pz = G.vec(p + G.P.POS)
+  local px,py,pz=table.unpack(FC.saved.pos)
+  if p~=0 then px,py,pz=G.vec(p+G.P.POS) end
   if FC.mode ~= FLY then
     -- Playing from the shot: the camera stays put (and turns to you when
     -- tracking). Too far away and the world there unloads: back to normal.
@@ -319,7 +382,7 @@ function FC.update(ctx, paused)
   local a = (FC.pad.buttons & PAD_A) ~= 0
   if not paused and ((okk and enter) or (a and not FC.prev_a)) then
     FC.prev_a = a
-    FC.set_mode(FIXED)
+    FC.set_mode(FIXED, true)
     return FC.update(ctx, paused)
   end
   FC.prev_a = a

@@ -151,6 +151,7 @@ return {
   { "TS_X_M_KillaB",               "Saints: Killa B",                             "Saints" },
   { "TS_X_M_KillaC",               "Saints: Killa C",                             "Saints" },
   { "TS_A_F_Lin",                  "Saints: Lin (F)",                         "Saints" },
+  { "TS_A_F_LinSaints", "Saints: Lin (Saints) (F)", "Saints" },
   { "TS_X_F_Thug-01",              "Saints: Thug 1 (F)",                      "Saints" },
   { "TS_X_F_Thug-02",              "Saints: Thug 2 (F)",                      "Saints" },
   { "TS_X_F_Thug-03",              "Saints: Thug 3 (F)",                      "Saints" },

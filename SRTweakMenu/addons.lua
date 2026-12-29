@@ -164,6 +164,7 @@ function AD.load(name, folder, opts)
     return nil
   end
   AD.loaded[name] = srtm
+  if opts.release_initial and not opts.live() then release() end
   return srtm
 end
 
