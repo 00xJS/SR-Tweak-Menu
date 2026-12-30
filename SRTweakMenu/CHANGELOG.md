@@ -11,6 +11,8 @@
   on Default).
   Off by default; no game files are changed, and switching it off puts
   everything back.
+- Unlock all music and Unlock all collectibles close the menu first. The game's
+  own pages about the new songs came up over it and couldn't be answered.
 - Free camera: rain and falling snow follow the camera. They stayed where it
   was switched on.
 

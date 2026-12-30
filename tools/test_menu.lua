@@ -2454,4 +2454,30 @@ do
   print("infinite ammo over the port's own setting OK")
 end
 
+-- Unlock all collectibles and music: the menu closes, Enter is let go, then the row runs. Nothing left to unlock: it stays open.
+do
+  local p = read_u32(G.PLAYER)
+  local GENRES, SONGS, was, count = 0x4A000000, 0x4A000100, read_u32(G.MUSIC_GENRES), read_u32(G.MUSIC_GENRE_COUNT)
+  write_u32(G.MUSIC_GENRES, GENRES); write_u32(G.MUSIC_GENRE_COUNT, 1)
+  write_u32(GENRES + 4, SONGS); write_u32(GENRES + 8, 3)
+  for k = 0, 2 do write_u32(SONGS + k * 44 + 24, k) end
+  write_u32(p + G.P_CDS, 7)
+  local left = { unlock_collectibles = function() return G.CD_MAX - read_u32(p + G.P_CDS) end, unlock_music = F.locked_songs }
+  for id, still in pairs(left) do
+    if not MENU.is_open() then press("F5") end
+    assert(still() > 0, id .. ": nothing to unlock in the test")
+    MENU.activate_row(make_ctx(), F.items[id])
+    assert(not MENU.is_open() and not taken["ENTER"], id .. ": the menu should close and give Enter back")
+    keys_down["ENTER"] = true; update(3)
+    assert(still() > 0, id .. " ran while Enter was still held")
+    keys_down["ENTER"] = nil; update(2)
+    assert(still() == 0 and not MENU.is_open(), id .. " should have run with the menu closed")
+    press("F5")
+    MENU.activate_row(make_ctx(), F.items[id])
+    assert(MENU.is_open(), id .. ": nothing left to unlock, the menu stays open")
+  end
+  write_u32(G.MUSIC_GENRES, was); write_u32(G.MUSIC_GENRE_COUNT, count)
+  print("unlocks with the game's own page: the menu closes first OK")
+end
+
 print("OK")

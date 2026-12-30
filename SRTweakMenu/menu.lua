@@ -271,6 +271,7 @@ local function restore_pages(ctx)
 end
 M.remember_pages, M.restore_pages = remember_pages, restore_pages
 function M.hold_keys() for _, k in ipairs(TAKEN) do wml.take_key(k, M.open) end end
+local after_close   -- a row that runs once the menu is closed (it.closes)
 local function set_open(open, how)
   if open == M.open then return end
   M.open = open
@@ -401,6 +402,13 @@ local function activate(ctx, row)
     M.toggle_sound(ctx, it)
     return
   end
+  -- (the game answers these with its own full-screen page, which would sit
+  -- over the menu and wait for the Enter the menu keeps: closed first)
+  if it.closes and it.closes(G.player()) then
+    after_close = { it = it, at = os.clock() }
+    set_open(false)
+    return
+  end
   UI.sound(ctx, "select")
   local result = F.activate(ctx, it)
   -- (a page that wants the cursor somewhere next: after a colour, its wear option)
@@ -424,6 +432,8 @@ local function activate(ctx, row)
   elseif it.kind == "action" then UI.sound(ctx, "okay") end
   say(result)
 end
+
+M.activate_row = activate
 
 -- ------------------------------------------------------------- input
 -- Keys repeat while held: first after 0.28 s, then every 0.08 s. In seconds,
@@ -482,6 +492,14 @@ end
 
 function M.input(ctx, tick)
   M.tick, M.ctx = tick, ctx
+  -- Once Enter or A is let go, so the press doesn't also answer the game's page.
+  if after_close and ((not wml.key_down(KEY.enter) and (M.pad & PAD.A) == 0) or os.clock() - after_close.at > 1) then
+    local it = after_close.it
+    after_close = nil
+    if M.open then set_open(false) end
+    local result = F.activate(ctx, it)
+    if type(result) == "string" then G.hud(result) end
+  end
   -- A tab that stopped applying (Customize as someone with no options) is
   -- left; rows that came and went keep the cursor on one that's there.
   if not shown(F.categories[M.tab]) then M.tab = step_tab(M.tab, 1) end

@@ -1671,10 +1671,12 @@ category("Settings", {
     help = "Restores the outfit you wore before changing character.",
     run = function(ctx, p) return F.outfit_back(ctx, p) end },
   { id = "unlock_music", label = "Unlock all music", kind = "action", needs = "player",
-    help = "Every song in the music store, ready for your playlists.",
+    help = "Every song in the music store, ready for your playlists. The game shows the new ones: Enter or A goes on.",
+    closes = function(p) return p ~= 0 and F.locked_songs() > 0 end,
     run = function(ctx) return F.unlock_music(ctx) end },
   { id = "unlock_collectibles", label = "Unlock all collectibles", kind = "action", needs = "player",
-    help = "All 60 hidden CDs found, with every bonus song they unlock.",
+    help = "All 60 hidden CDs found, with every bonus song they unlock. The game shows each song: Enter or A goes on.",
+    closes = function(p) return p ~= 0 and read_u32(p + G.P_CDS) < G.CD_MAX end,
     run = function(ctx, p) return F.unlock_collectibles(ctx, p) end },
   { id = "unlock_clothing", label = "Unlock all clothing", kind = "action",
     help = "Adds every clothing and jewelry item to your wardrobe.",
@@ -7572,6 +7574,17 @@ end
 
 -- Unlock all music: every song the music store has becomes yours, for
 -- your playlists, as the game's own unlock-all does it.
+function F.locked_songs()
+  local genres, n, locked = read_u32(G.MUSIC_GENRES), read_u32(G.MUSIC_GENRE_COUNT), 0
+  if not G.pointer_ok(genres) or n > 64 then return 0 end
+  for g = 0, n - 1 do
+    local list, count = read_u32(genres + g * 12 + 4), read_u32(genres + g * 12 + 8)
+    if G.pointer_ok(list) and count < 1000 then
+      for k = 0, count - 1 do if read_u32(list + k * 44 + 24) ~= 2 then locked = locked + 1 end end
+    end
+  end
+  return locked
+end
 function F.unlock_music(ctx)
   local genres, n = read_u32(G.MUSIC_GENRES), read_u32(G.MUSIC_GENRE_COUNT)
   if not G.pointer_ok(genres) or n == 0 or n > 64 then return "The music store isn't loaded yet" end

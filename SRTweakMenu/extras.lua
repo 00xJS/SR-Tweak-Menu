@@ -550,7 +550,7 @@ function E.setup(features)
       off = function() if not mp() then sprint_write(SPRINT_PRESETS[1]) end end },
     { id = "join_gang", label = "Gang you side with", kind = "value", needs = "none", default = 1, min = 1, max = #GANGS, step = 1,
       v = S("join_gang", 1), fmt = named(GANGS),
-      help = "While Saints are enemies is on: the gang (or the police) you belong to. Their members are your friends, the Saints and everyone else your enemies.",
+      help = "While Saints are enemies is on: the gang (or the police) you belong to. Their members are your friends, the Saints and everyone else your enemies. Picking one switches Saints are enemies on.",
       change = function(ctx, p, v, it)
         if it.v > 1 and not F.items.saints_enemies.v then
           F.items.saints_enemies.v = true
