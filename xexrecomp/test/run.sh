@@ -66,6 +66,10 @@ for start in 1 2 3; do
     done
     for text in "Weapon switch" "Nitrous in"; do expect "$out" "$text" 0; done
     expect "$out" "side thread got" 0
+    # RB held, then D-pad Down
+    for text in "195: the menu is open" "225: the menu is closed" "295: the menu is open" "365: the menu is closed"; do
+        expect "$out" "frame $text" 1
+    done
     expect "$log" "(MH_OK)" 1
     expect "$log" "couldn't hook" 0
     expect "$log" "could not hook" 0

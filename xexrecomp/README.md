@@ -22,6 +22,8 @@ The menu needs the compiler files for the first start and for some updates. The 
 SaintsRow-XEXRecomp itself starts for the first time, so your `compiler` folder may already be gone. The menu says so
 when the game starts.
 
+On foot, Shift + Down opens the menu too, because this port turns those keys into RB and D-pad Down. F9 closes it.
+
 `mods\wml.log` says what happened. A line with `OFF:` names the reason if the menu isn't there.
 
 Save tweaks for next time (Settings) keeps switches and numbers. Time of day is a one-time change and isn't kept; Freeze time is.

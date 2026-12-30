@@ -39,6 +39,14 @@ static uint16_t Pad() {
     if (g_frame >= 80 && g_frame < 82) return kA;             // the second row: switches it
     if (g_frame >= 100 && g_frame < 102) return kRB;          // next tab
     if (g_frame >= 120 && g_frame < 122) return kB;           // closes it
+    // RB first and Down 50 and 250 ms later: closes, opens and closes the menu, and RB let go changes no tab
+    if (g_frame >= 200 && g_frame < 210) return kRB;
+    if (g_frame >= 210 && g_frame < 214) return kRB | kDown;
+    if (g_frame >= 214 && g_frame < 218) return kRB;
+    if (g_frame >= 230 && g_frame < 280) return kRB;
+    if (g_frame >= 280 && g_frame < 284) return kRB | kDown;
+    if (g_frame >= 300 && g_frame < 350) return kRB;
+    if (g_frame >= 350 && g_frame < 354) return kRB | kDown;
     return 0;
 }
 // XamInputGetState
@@ -150,7 +158,7 @@ int main(int argc, char** argv) {
     static GuestContext ctx{};
     ctx.r[1] = 0x70100000;
     ctx.imports = imports;
-    int frames = argc > 1 ? atoi(argv[1]) : 200;
+    int frames = argc > 1 ? atoi(argv[1]) : 370;
     std::string shown;
     LARGE_INTEGER a, b, f;
     double worst = 0, sum = 0;
@@ -177,6 +185,8 @@ int main(int argc, char** argv) {
             std::printf("---- frame %d, buttons the game got %04X\n%s", g_frame, Get(0x50000004) >> 16, text.c_str());
             shown = text;
         }
+        if (g_frame == 195 || g_frame == 225 || g_frame == 295 || g_frame == 365)
+            std::printf("frame %d: the menu is %s\n", g_frame, text.empty() ? "closed" : "open");
         if (ctx.r[1] != 0x70100000) return std::printf("the stack pointer is off: %llX\n", ctx.r[1]), 1;
         Sleep(5);
     }
