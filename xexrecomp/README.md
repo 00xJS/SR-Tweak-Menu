@@ -24,6 +24,16 @@ The menu needs the compiler files for the first start and for some updates. The 
 SaintsRow-XEXRecomp itself starts for the first time, so your `compiler` folder may already be gone. The menu says so
 when the game starts.
 
+| | Keyboard | Xbox | PlayStation |
+|---|---|---|---|
+| Open or close | F9 | RB + D-pad Down | R1 + D-pad Down |
+| Move, change | Arrows | D-pad | D-pad |
+| Select | Enter | A | Cross |
+| Change tab | Page Up, Page Down | LB, RB | L1, R1 |
+| Back | Backspace | B | Circle |
+
+The controller buttons were tested with a simulated controller only, not with a real one yet.
+
 On foot, Shift + Down opens the menu too, because this port turns those keys into RB and D-pad Down. F9 closes it.
 
 `mods\wml.log` says what happened. A line with `OFF:` names the reason if the menu isn't there.
