@@ -78,8 +78,25 @@ static DWORD WINAPI Side(void*) {
     return 0;
 }
 
+// closes the loader's message, as the player would, and prints it
+static DWORD WINAPI PressOk(void*) {
+    for (int i = 0; i < 100; i++, Sleep(50)) {
+        HWND box = FindWindowW(L"#32770", nullptr);
+        if (!box) continue;
+        wchar_t text[1024] = L"";
+        for (HWND c = GetWindow(box, GW_CHILD); c; c = GetWindow(c, GW_HWNDNEXT))
+            if (GetWindowTextW(c, text, 1024) > 40) break;
+        std::printf("message: %ls\n", text);
+        PostMessageW(box, WM_COMMAND, IDOK, 0);
+        return 0;
+    }
+    return 0;
+}
+
 int main(int argc, char** argv) {
+    HANDLE ok = CreateThread(nullptr, 0, PressOk, nullptr, 0, nullptr);
     timeBeginPeriod(1);
+    (void)ok;
     std::string line;
     std::getline(std::ifstream("SaintsRow_built.txt") >> std::ws, line);
     if (line != "current") {

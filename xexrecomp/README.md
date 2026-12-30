@@ -4,24 +4,31 @@
 It runs the same disc version as Saints Reborn, so nearly every address the menu uses is the same there. What it
 doesn't have is script mods. `winmm.dll`, built from this folder, adds them.
 
-**State: works, still being tested. It has run in the game on a Windows PC in three rounds without a crash. Long drives,
-a new game and the controller haven't been tried yet.**
+**State: works. It is being tested row by row right now, before the first release.**
 
 ## Install
 
 You need the USA disc's files and no Title Update (the menu switches itself off with one).
 
-1. Copy `winmm.dll` and `mods` into the folder with `SaintsRow.exe`. Keep the `compiler` folder there.
-2. Start the game. The first start compiles the game's code again, once. That takes several minutes (up to 7 on the PC
-   it was tested on) and uses the whole processor. Let it finish.
-3. Open the menu with **F9**, or hold RB (R1) and press D-pad Down. (F5 is one of the port's own keys.)
+1. Close the game and look into its folder, the one with `SaintsRow.exe`. The folder `compiler` has to be there. If it's
+   gone, extract the SaintsRow-XEXRecomp download over the game's folder again.
+2. Copy `winmm.dll` and `mods` into that folder.
+3. Start the game. It prepares the game's code again, once. That takes a few minutes, longer on a slow PC, and uses the
+   whole processor. Let it finish.
+4. A small window then says "The game is ready". Leave the box "Delete the compiler files" **empty** and press Start.
+5. Open the menu with **F9**, or hold RB (R1) and press D-pad Down. (F5 is one of the port's own keys.)
+
+The menu needs the compiler files for the first start and for some updates. The same box is there when
+SaintsRow-XEXRecomp itself starts for the first time, so your `compiler` folder may already be gone. The menu says so
+when the game starts.
 
 `mods\wml.log` says what happened. A line with `OFF:` names the reason if the menu isn't there.
 
 To update the menu, close the game and copy the new `winmm.dll` and `mods` over the old ones. Your saved tweaks, looks
 and places stay. `mod.ini` goes back to its defaults, so keep a copy if you changed something in it.
 
-After an update of SaintsRow-XEXRecomp itself the next start compiles the code again, with the menu's functions.
+After an update of SaintsRow-XEXRecomp itself the next start prepares the code again, with the menu's functions. Leave the
+box empty there too.
 
 To remove it, delete `winmm.dll` and `mods\SRTweakMenu`. The functions added to
 `compiler\config\game.overrides` do no harm; the list from before is next to it as `game.overrides.before-mods`.

@@ -40,6 +40,18 @@ expect() {   # <file> <text> <0: must not be there, 1: must be there>
     n=0; grep -qF -- "$2" "$1" && n=1
     [ "$n" = "$3" ] || { echo "FAILED: '$2' in $1 (wanted: $3)"; failed=1; }
 }
+# Start 0: the player had the port delete its compiler folder before the menu came. A message says what to do, the game
+# runs without the menu.
+echo "======== start 0, no compiler folder"
+mv compiler ../compiler
+wine SaintsRow.exe > "$work/out0.txt" 2>&1 || echo "exit code $?"
+cp mods/wml.log "$work/log0.txt"
+mv ../compiler compiler
+expect "$work/out0.txt" "folder is missing" 1
+expect "$work/out0.txt" "END" 1
+expect "$work/out0.txt" "F9 CLOSE" 0
+expect "$work/out0.txt" "compiling the game code again" 0
+expect "$work/log0.txt" "OFF: the compiler folder is missing" 1
 # Start 1 finds a game code without the hooks, and the probe asks for one hook its list doesn't have, so start 2
 # has it compiled once more; start 3 has nothing left to do.
 for start in 1 2 3; do
@@ -63,4 +75,14 @@ for start in 1 2 3; do
     [ "$(grep -c "probe: .* ok" "$log")" = 12 ] || { echo "FAILED: probe checks"; grep "probe:" "$log"; failed=1; }
     grep "on average\|another thread\|functions hooked" "$out" "$log" | sed 's/^[^:]*://'
 done
+# Start 4: deleted after the menu has worked. It goes on working and nothing is said.
+echo "======== start 4, compiler folder deleted later"
+mv compiler ../compiler
+wine SaintsRow.exe > "$work/out4.txt" 2>&1 || echo "exit code $?"
+cp mods/wml.log "$work/log4.txt"
+mv ../compiler compiler
+expect "$work/out4.txt" "message:" 0
+expect "$work/out4.txt" "F9 CLOSE" 1
+expect "$work/log4.txt" "using the game code built before" 1
+expect "$work/log4.txt" "(MH_OK)" 1
 [ $failed = 0 ] && echo "ALL OK" || exit 1

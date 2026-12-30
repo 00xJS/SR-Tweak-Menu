@@ -192,6 +192,27 @@ void RequestRebuild() {
     if (fs::is_directory(work, ec)) std::ofstream(work / "built.txt", std::ios::binary) << line;
 }
 
+// The port offers to delete its compiler folder once the game is prepared, so many players won't have it. The log
+// alone would leave them guessing. The game waits in wWinMain meanwhile, before it has a window.
+void TellCompilerMissing() {
+    if (std::wcsstr(GetCommandLineW(), L"--relaunched")) return;  // said before the relaunch
+    // The port sets this right after and couldn't any more once a window was open.
+    using SetAwareness = BOOL(WINAPI*)(HANDLE);
+    if (auto set = reinterpret_cast<SetAwareness>(reinterpret_cast<void*>(
+            GetProcAddress(GetModuleHandleW(L"user32.dll"), "SetProcessDpiAwarenessContext"))))
+        set(reinterpret_cast<HANDLE>(intptr_t(-4)));  // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
+    std::wstring name = Wide(g_mods[0].name.c_str());
+    std::wstring text = name +
+        L" can't start, because the game's \"compiler\" folder is missing.\n\n"
+        L"To fix it:\n"
+        L"1. Close the game.\n"
+        L"2. Extract the SaintsRow-XEXRecomp download over the game's folder again.\n"
+        L"3. Start the game and let it finish preparing.\n"
+        L"4. Leave the box \"Delete the compiler files\" empty and press Start.\n\n"
+        L"The game starts without the menu now.";
+    MessageBoxW(nullptr, text.c_str(), name.c_str(), MB_OK | MB_ICONWARNING | MB_SETFOREGROUND);
+}
+
 void PrepareOverrides() {
     std::set<uint32_t> wanted = ReadAddresses(LearnedFile());
     for (auto& mod : g_mods) wanted.merge(ReadAddresses(mod.folder / "hooks.txt"));
@@ -213,6 +234,7 @@ void PrepareOverrides() {
         }
         Log("OFF: the compiler folder is missing, so the game code can't be prepared for the mods. Extract "
             "SaintsRow-XEXRecomp over this folder again and start the game once more.");
+        TellCompilerMissing();
         return;
     }
     if (ContextText() != kContextText) {
