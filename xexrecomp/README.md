@@ -24,6 +24,8 @@ when the game starts.
 
 `mods\wml.log` says what happened. A line with `OFF:` names the reason if the menu isn't there.
 
+Save tweaks for next time (Settings) keeps switches and numbers. Time of day is a one-time change and isn't kept; Freeze time is.
+
 To update the menu, close the game and copy the new `winmm.dll` and `mods` over the old ones. Your saved tweaks, looks
 and places stay. `mod.ini` goes back to its defaults, so keep a copy if you changed something in it.
 
