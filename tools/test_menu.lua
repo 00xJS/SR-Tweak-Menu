@@ -2386,4 +2386,228 @@ do
   print("free camera vs SR Creator build camera: refused OK")
 end
 
+-- Free camera switched off with Enter in the open menu: the menu keeps Enter (given back while still
+-- held, the game reads it as A, and the menu would switch the camera on again).
+do
+  local MENU, FREECAM, it = require("menu"), require("freecam"), F.items.free_cam
+  if not MENU.is_open() then press("F5") end
+  local front, a, b = read_u32(G.FRONT_END), read_u32(G.MENU_A), read_u32(G.MENU_B)
+  write_u32(G.FRONT_END, 0); write_u32(G.MENU_A, 0); write_u32(G.MENU_B, 0)
+  write_u32(0x827D9778, 5)
+  F.toggle(make_ctx(), it)
+  assert(it.v and FREECAM.on and taken["ENTER"], "free camera not on")
+  F.toggle(make_ctx(), it)
+  assert(not it.v and not FREECAM.on, "free camera not off")
+  assert(taken["ENTER"] and taken["W"], "the open menu lost its keys with the free camera")
+  assert(not taken["ALT"], "the free camera kept a key that isn't the menu's")
+  write_u32(G.FRONT_END, front); write_u32(G.MENU_A, a); write_u32(G.MENU_B, b)
+  print("free camera off in the menu: the menu keeps its keys OK")
+end
+
+-- A character saved in Saints Reborn (more sliders) on a port with the game's own list: hair and skin
+-- get back to 67 to 69, everything else and every other save goes through untouched.
+do
+  local APPLY, PAIRS, had_count, before = 0x82491388, 0x48000000, read_u32(G.MORPH_COUNT), hooks[0x82491388]
+  require("reborn_saves").install()
+  local function apply(n, total, value)
+    write_u32(G.MORPH_COUNT, total)
+    for i = 0, n - 1 do write_u32(PAIRS + i * 8, i); write_f32(PAIRS + i * 8 + 4, value(i)) end
+    local c, got = make_ctx(), {}
+    c.regs[3], c.regs[4], c.regs[5] = PAIRS, n, 0x49000000
+    c.call_original = function(x)
+      for i = 0, x.regs[4] - 1 do got[read_u32(x.regs[3] + i * 8)] = read_f32(x.regs[3] + i * 8 + 4) end
+      got.n, got.at, got.record = x.regs[4], x.regs[3], x.regs[5]
+    end
+    hooks[APPLY](c)
+    for i = 0, n - 1 do assert(read_u32(PAIRS + i * 8) == i and read_f32(PAIRS + i * 8 + 4) == value(i), "the save was changed") end
+    return got
+  end
+  for _, n in ipairs({ 71, 78, 81 }) do
+    local got = apply(n, 70, function(i) return i / 128 end)
+    assert(got.n == 70 and got.record == 0x49000000, "70 sliders expected")
+    for i = 0, 66 do assert(got[i] == i / 128, "slider " .. i .. " moved") end
+    for i = 0, 2 do assert(got[67 + i] == (n - 3 + i) / 128, "hair and skin of a save with " .. n) end
+  end
+  -- a very dark character made with the game's own list has three zeros too, and keeps them
+  local dark = apply(70, 70, function(i) return i < 67 and 0.5 or 0 end)
+  assert(dark.at == PAIRS and dark.n == 70 and dark[68] == 0 and dark[69] == 0, "a dark character was changed")
+  assert(apply(81, 81, function() return 0.25 end).at == PAIRS, "the long list with the long list was changed")
+  assert(apply(75, 70, function() return 0.25 end).at == PAIRS, "an unknown list was changed")
+  write_u32(G.MORPH_COUNT, had_count); hooks[APPLY] = before
+  print("characters saved in Saints Reborn: hair and skin in their place OK")
+end
+
+-- Infinite ammo on SaintsRow-XEXRecomp: on again before the game's own work, whatever the port wrote.
+do
+  local AMMO, it, seen = G.VAR.UNLIMITED_AMMO, F.items.infinite_ammo, nil
+  local function frame()
+    wml.write_u8(AMMO, 0)
+    local c = make_ctx(); local real = c.call_original
+    c.call_original = function(...) seen = wml.read_u8(AMMO); return real(...) end
+    hooks[0x82209E30](c)
+  end
+  local had = wml.host
+  wml.host = "SaintsRow-XEXRecomp"
+  it.v = true; frame(); assert(seen == 1, "infinite ammo isn't on while the game runs")
+  it.v = false; frame(); frame(); assert(seen == 0, "infinite ammo stays on")
+  wml.host = had
+  print("infinite ammo over the port's own setting OK")
+end
+
+-- Unlock all collectibles and music: the menu closes, Enter is let go, then the row runs. Nothing left to unlock: it stays open.
+do
+  local p = read_u32(G.PLAYER)
+  local GENRES, SONGS, was, count = 0x4A000000, 0x4A000100, read_u32(G.MUSIC_GENRES), read_u32(G.MUSIC_GENRE_COUNT)
+  write_u32(G.MUSIC_GENRES, GENRES); write_u32(G.MUSIC_GENRE_COUNT, 1)
+  write_u32(GENRES + 4, SONGS); write_u32(GENRES + 8, 3)
+  for k = 0, 2 do write_u32(SONGS + k * 44 + 24, k) end
+  -- 70 items in a ring: 60 CDs, and 10 of another kind.
+  local ITEM, CD, OTHER, VT, HIDE = 0x4A001000, 0x4A000800, 0x4A000900, 0x4A000A00, 0x4A000B00
+  local function id_of(k) return 0xC0D00000 + k end
+  write_u32(CD + 68, 0x824064A8); write_u32(CD + 112, 7); write_u32(OTHER + 68, 0x82406670)
+  write_u32(VT + 20, HIDE + 4); write_u32(VT + 12, HIDE)
+  for k = 0, 69 do
+    local at = ITEM + k * 128
+    write_u32(at, VT); write_u32(at + 76, ITEM + ((k + 1) % 70) * 128); write_u32(at + 80, id_of(k))
+    write_u32(at + 96, k % 7 == 6 and OTHER or CD)
+  end
+  write_u32(0x8370F8CC, ITEM)
+  local hidden = 0
+  FAKE[HIDE + 4] = function(c) c.regs[3] = 1 end
+  FAKE[HIDE] = function() hidden = hidden + 1 end
+  for i = 0, 59 do write_u32(p + 20988 + i * 4, i < 7 and id_of(i < 6 and i or 7) or 0) end
+  write_u32(p + G.P_CDS, 7)
+  local function check(at, count, first)
+    assert(read_u32(count) == 60, "not 60 CDs")
+    local has = {}
+    for i = 0, 59 do
+      local id = read_u32(at + i * 4)
+      local k = id - 0xC0D00000
+      assert(k >= 0 and k < 70 and k % 7 ~= 6 and not has[id], "CD " .. i .. " has no id of its own")
+      has[id] = true
+    end
+    for i = 0, first - 1 do assert(read_u32(at + i * 4) == id_of(i < 6 and i or 7), "a CD you had moved") end
+  end
+  local CDS = require("collectibles")
+  local left = { unlock_collectibles = function() return #select(2, CDS.found(p)) end, unlock_music = F.locked_songs }
+  for id, still in pairs(left) do
+    if not MENU.is_open() then press("F5") end
+    assert(still() > 0, id .. ": nothing to unlock in the test")
+    MENU.activate_row(make_ctx(), F.items[id])
+    assert(not MENU.is_open() and not taken["ENTER"], id .. ": the menu should close and give Enter back")
+    keys_down["ENTER"] = true; update(3)
+    assert(still() > 0, id .. " ran while Enter was still held")
+    keys_down["ENTER"] = nil; update(2)
+    assert(still() == 0 and not MENU.is_open(), id .. " should have run with the menu closed")
+    press("F5")
+    MENU.activate_row(make_ctx(), F.items[id])
+    assert(MENU.is_open(), id .. ": nothing left to unlock, the menu stays open")
+  end
+  check(p + 20988, p + G.P_CDS, 7)
+  assert(hidden == 53 and read_u32(CD + 112) == 60, "the CDs should be found in the world too")
+  -- Loading saves: the broken one gets its ids, a whole one stays, one with nothing to fill in keeps what's real.
+  local SAVE, ran = 0x4A010000, 0
+  local function load_save(n, ids)
+    write_u32(SAVE + 332, n)
+    for i = 0, 63 do write_u32(SAVE + 336 + i * 4, ids[i + 1] or 0) end
+    local c = make_ctx(); c.regs[3] = SAVE; c.call_original = function() ran = ran + 1 end
+    hooks[0x822066C0](c)
+    assert(c.regs[3] == SAVE, "the save's address changed")
+  end
+  load_save(60, {}); check(SAVE + 336, SAVE + 332, 0)
+  load_save(60, { id_of(0), 0, id_of(1) }); check(SAVE + 336, SAVE + 332, 2)
+  load_save(3, { id_of(5), id_of(1), id_of(9) })
+  assert(read_u32(SAVE + 332) == 3 and read_u32(SAVE + 336) == id_of(5) and read_u32(SAVE + 344) == id_of(9), "a whole save was changed")
+  load_save(0, {}); assert(read_u32(SAVE + 332) == 0)
+  write_u32(0x8370F8CC, 0)
+  load_save(60, {}); assert(read_u32(SAVE + 332) == 0, "with no items nothing may be looked up")
+  assert(ran == 5, "the game's own loading must always run")
+  assert(CDS.unlock(make_ctx(), p) == "All 60 CDs already found", "CDs you have count without their items")
+  write_u32(p + G.P_CDS, 0)
+  assert(CDS.unlock(make_ctx(), p) == "The hidden CDs aren't loaded yet" and read_u32(p + G.P_CDS) == 0)
+  write_u32(G.MUSIC_GENRES, was); write_u32(G.MUSIC_GENRE_COUNT, count)
+  print("hidden CDs: every id written, broken saves mended as they load OK")
+  print("unlocks with the game's own page: the menu closes first OK")
+end
+
+-- Your outfit: kept in a save made as someone else, back on without multiplayer's books.
+do
+  local F, G = require("features"), require("game")
+  local p = read_u32(G.PLAYER)
+  local was_def, was_record = read_u32(p + G.HUMAN_DEF), read_u32(p + G.CUSTOM)
+  local OWN, GAT, REC, SAVE = 0x4A020000, 0x4A021000, 0x4A022000, 0x4A030000
+  local WEARS, VARIANTS, HAIR = 0x4A023000, 0x4A024000, 0x4A025000
+  for def, name in pairs({ [OWN] = "StyleTest_PC", [GAT] = "SP_Gat" }) do
+    write_u32(def + G.D.NAME, def + 0x800)
+    for k = 1, #name + 1 do write_u8(def + 0x7FF + k, name:byte(k) or 0) end
+  end
+  write_u32(p + G.CUSTOM, REC); write_u32(REC + 8, 11)
+  write_u32(G.CLOTHING_ITEM_COUNT, 3)
+  for i = 0, 2 do
+    local item = G.CLOTHING_ITEMS + i * 96
+    write_u32(item + 16, 0x100 + i); write_u32(item + 28, WEARS); write_u32(item + 32, 2)
+    write_u32(item + 36, VARIANTS); write_u32(item + 40, 3)
+  end
+  for i = 0, 1 do write_u32(WEARS + i * 52 + 8, 0x700 + i) end
+  for i = 0, 2 do write_u32(VARIANTS + i * 92 + 8, 0x900 + i) end
+  -- two real pieces, one item the game doesn't have, one variant past the list
+  local function pack(id, wear, key, variant) return string.pack(">I4", id << 20 | wear << 14 | key << 7 | variant) end
+  local bytes = string.char(4) .. pack(0x101, 1, 0, 2) .. pack(0x999, 0, 5, 0) .. pack(0x102, 0, 53, 1) .. pack(0x100, 0, 9, 3)
+  local want = { 0x101, 0x902, 0, 0x701, 0x102, 0x901, 53, 0x700 }
+  local function list_is(at, what) for i, v in ipairs(want) do assert(read_u32(at + (i - 1) * 4) == v, what .. " " .. i) end end
+  local worn_at, worn, colours, defaults, multiplayer = G.WORN_COUNT + 44, 0, 0, 0, 0
+  local old = {}
+  for a, f in pairs({
+    [0x82318788] = function(c)
+      assert(c.regs[3] == REC and c.regs[5] == 2 and c.regs[6] == 0 and c.regs[7] == 0, "worn as loading a save does it")
+      list_is(c.regs[4], "list"); worn = worn + 1; write_u32(worn_at, 2)
+      write_u32(G.WORN_TABLE + 11 * 1080, G.CLOTHING_ITEMS + 96); write_u32(G.WORN_TABLE + 11 * 1080 + 16, HAIR)
+      write_u32(HAIR + 32, 0)
+    end,
+    [0x82317CD8] = function(c) assert(c.regs[3] == REC and c.regs[4] == 0 and c.regs[5] == 0); defaults = defaults + 1; write_u32(worn_at, 5) end,
+    [0x823220D0] = function(c) assert(c.regs[3] == REC and c.regs[4] == 0 and c.regs[5] == HAIR + 0x100); colours = colours + 1 end,
+    [0x8248DE28] = function() multiplayer = multiplayer + 1 end,
+  }) do old[a] = FAKE[a] or false; FAKE[a] = f end
+  write_u32(G.HAIR_KEPT_COUNT + 44, 1)
+  write_u32(G.HAIR_KEPT + 660, REC); write_u32(G.HAIR_KEPT + 664, 0); write_u32(G.HAIR_KEPT + 668, HAIR + 0x100)
+
+  local function fill(ok, count)
+    local c = make_ctx(); c.regs[3] = SAVE
+    c.call_original = function() write_u32(SAVE + 1612, count); for i = 0, 7 do write_u32(SAVE + 1616 + i * 4, 0) end; c.regs[3] = ok end
+    hooks[0x82207E10](c); assert(c.regs[3] == ok, "the answer must stay"); return read_u32(SAVE + 1612)
+  end
+  local function load_look(r4)
+    local c, seen = make_ctx(); c.regs[3] = SAVE; c.regs[4] = r4 or 0
+    c.call_original = function() seen = read_u32(SAVE + 1612) end
+    hooks[0x822067A8](c); return seen
+  end
+  local M = F.model
+  M.outfit, M.name = bytes, "SP_Gat"
+  write_u32(p + G.HUMAN_DEF, GAT)
+  assert(fill(1, 0) == 2, "a save made as someone else should have your outfit"); list_is(SAVE + 1616, "save")
+  assert(load_look() == 0 and read_u32(SAVE + 1612) == 2, "someone else's body gets none of it, the save keeps it")
+  assert(fill(0, 0) == 0, "a refused save is left alone")
+  assert(fill(1, 7) == 7, "a save with clothes is left alone")
+  write_u32(p + G.HUMAN_DEF, OWN)
+  assert(fill(1, 0) == 0, "as yourself the save is the game's")
+  -- a save made bare by an older menu
+  assert(load_look() == 2, "the kept outfit should go on"); list_is(SAVE + 1616, "mended save")
+  assert(fill(1, 7) == 7 and load_look() == 7, "a whole save loads as it is")
+  os.remove(TMP .. "/player_outfit_last.txt"); M.outfit, M.name = nil, nil
+  fill(1, 0); write_u32(worn_at, 0)
+  assert(load_look(1) == 0 and defaults == 0)
+  assert(load_look() == 0 and defaults == 1, "with no outfit known the game's first clothes")
+  -- Restore outfit
+  write_u32(worn_at, 0); M.outfit = bytes
+  assert(F.outfit_back(make_ctx(), p):find("back on") and worn == 1 and colours == 1 and not M.outfit)
+  M.outfit = string.char(1) .. pack(0x999, 0, 0, 0)
+  assert(F.outfit_back(make_ctx(), p):find("can't") and worn == 1)
+  assert(multiplayer == 0, "the multiplayer way of dressing crashes SaintsRow-XEXRecomp")
+  for a, f in pairs(old) do FAKE[a] = f or nil end
+  M.outfit = nil
+  write_u32(worn_at, 0); write_u32(G.HAIR_KEPT_COUNT + 44, 0); write_u32(G.CLOTHING_ITEM_COUNT, 0)
+  write_u32(p + G.HUMAN_DEF, was_def); write_u32(p + G.CUSTOM, was_record)
+  print("your outfit: into saves made as someone else, back on, bare saves mended OK")
+end
+
 print("OK")

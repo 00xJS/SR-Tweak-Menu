@@ -27,7 +27,7 @@ local S = wml.setting
 -- text, silent, or itsMJQ's game look - the menu drawn with the game's own
 -- interface (gameui.lua: its fonts, menu pictures and sounds).
 local GAMEUI = require("gameui")
-local style_game = tostring(S("menu_style", "text")):lower() == "game"
+local style_game = wml.host ~= nil or tostring(S("menu_style", "text")):lower() == "game"
 local retry_at = 0
 local UI = setmetatable({ sound = function(ctx, name) if style_game then GAMEUI.sound(ctx, name) end end }, { __index = GAMEUI })
 
@@ -233,8 +233,8 @@ end
 local function check_dll()
   if not use_overlay then M.dll = false return end
   local had = M.dll
-  M.dll = wml.read_u32(MAILBOX) == MAGIC
-  if M.dll ~= had then wml.log(M.dll and "menu: overlay DLL found" or "menu: overlay DLL not found; HUD messages instead") end
+  M.dll = wml.read_u32(MAILBOX) == MAGIC or wml.host ~= nil   -- (the game look shows its own messages)
+  if M.dll ~= had and not wml.host then wml.log(M.dll and "menu: overlay DLL found" or "menu: overlay DLL not found; HUD messages instead") end
 end
 
 -- ------------------------------------------------------------- open/close
@@ -270,11 +270,13 @@ local function restore_pages(ctx)
   end
 end
 M.remember_pages, M.restore_pages = remember_pages, restore_pages
+function M.hold_keys() for _, k in ipairs(TAKEN) do wml.take_key(k, M.open) end end
+local after_close   -- a row that runs once the menu is closed (it.closes)
 local function set_open(open, how)
   if open == M.open then return end
   M.open = open
   M.free_move = false
-  for _, k in ipairs(TAKEN) do wml.take_key(k, open) end
+  M.hold_keys()
   tap_armed = 0
   UI.sound(M.ctx, open and "pause" or (how == "back" and "back" or "resume"))
   if open then
@@ -400,6 +402,13 @@ local function activate(ctx, row)
     M.toggle_sound(ctx, it)
     return
   end
+  -- (the game answers these with its own full-screen page, which would sit
+  -- over the menu and wait for the Enter the menu keeps: closed first)
+  if it.closes and it.closes(G.player()) then
+    after_close = { it = it, at = os.clock() }
+    set_open(false)
+    return
+  end
   UI.sound(ctx, "select")
   local result = F.activate(ctx, it)
   -- (a page that wants the cursor somewhere next: after a colour, its wear option)
@@ -423,6 +432,8 @@ local function activate(ctx, row)
   elseif it.kind == "action" then UI.sound(ctx, "okay") end
   say(result)
 end
+
+M.activate_row = activate
 
 -- ------------------------------------------------------------- input
 -- Keys repeat while held: first after 0.28 s, then every 0.08 s. In seconds,
@@ -481,6 +492,14 @@ end
 
 function M.input(ctx, tick)
   M.tick, M.ctx = tick, ctx
+  -- Once Enter or A is let go, so the press doesn't also answer the game's page.
+  if after_close and ((not wml.key_down(KEY.enter) and (M.pad & PAD.A) == 0) or os.clock() - after_close.at > 1) then
+    local it = after_close.it
+    after_close = nil
+    if M.open then set_open(false) end
+    local result = F.activate(ctx, it)
+    if type(result) == "string" then G.hud(result) end
+  end
   -- A tab that stopped applying (Customize as someone with no options) is
   -- left; rows that came and went keep the cursor on one that's there.
   if not shown(F.categories[M.tab]) then M.tab = step_tab(M.tab, 1) end
@@ -1014,6 +1033,7 @@ end
 F.add_rows("Settings", "master", {
   { id = "menu_look", label = "Menu look", kind = "choice", needs = "none", options = { "Plain text", "Game style" },
     v = style_game and 2 or 1, nosave = true,
+    hidden = function() return wml.host ~= nil end,   -- (no plain text there)
     help = "Plain text, or the game's own menu look (its fonts, gold bar, menu box and sounds) by itsMJQ. Switch to Game style again to retry it after a drawing problem.",
     change = function(ctx, p, v, it)
       M.set_style(it.v == 2 and "game" or "text")

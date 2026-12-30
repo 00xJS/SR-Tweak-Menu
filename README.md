@@ -4,9 +4,17 @@ An in-game cheat menu for Saints Reborn
 ([Windows](https://github.com/whompay/SaintsReborn) /
 [Mac](https://github.com/00xJS/SaintsReborn-Mac)).
 
+Playing [SaintsRow-XEXRecomp](https://github.com/TGP482/SaintsRow-XEXRecomp)
+instead? That port has
+[its own download](https://github.com/00xJS/SR-Tweak-Menu/releases/tag/xexrecomp)
+and [its own instructions](xexrecomp/README.md). The steps below are for Saints
+Reborn.
+
 ## Install
 
-1. Download this repository (**Code > Download ZIP**) and unzip it.
+1. Download this repository (**Code > Download ZIP**) and unzip it, or take
+   `SR-Tweak-Menu-for-SaintsReborn.zip` from the
+   [latest release](https://github.com/00xJS/SR-Tweak-Menu/releases/latest).
 2. Copy the `SRTweakMenu` folder into your mods folder:
    - **Windows:** `dist\mods\` inside your Saints Reborn folder
    - **Mac:** `~/SaintsReborn/dist/mods/`

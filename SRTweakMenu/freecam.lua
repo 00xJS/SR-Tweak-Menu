@@ -69,7 +69,15 @@ end
 
 local function take_keys(on) for _, k in ipairs(KEYS) do pcall(wml.take_key, k, on) end end
 local taken = false
-local function hold_keys(on) if taken ~= on then take_keys(on); taken = on end end
+local function hold_keys(on)
+  if taken == on then return end
+  take_keys(on)
+  taken = on
+  -- The open menu keeps its own: Enter given back while still held reads as A on the pad, and a
+  -- menu that sees that press switches the camera straight on again.
+  local menu = package.loaded.menu
+  if not on and type(menu) == "table" and menu.is_open() then menu.hold_keys() end
+end
 
 function FC.flying() return FC.on and FC.mode == FLY end
 
