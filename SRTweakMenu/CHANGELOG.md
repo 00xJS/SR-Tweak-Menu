@@ -2,10 +2,9 @@
 
 ## 2.11.1
 
-- Unlock all collectibles no longer spoils your save. A save made after it
-  crashed the game every time it was loaded, because the list of the CDs you
-  found stayed empty. Such saves load again with this version: load yours and
-  save once.
+- Unlock all collectibles also keeps which CDs you found. Only their number was
+  saved before. Saints Reborn loads such a save, SaintsRow-XEXRecomp crashed on
+  it; with this version it loads there too.
 - Unlock all music and Unlock all collectibles close the menu first. The game's
   own pages about the new songs came up over it and couldn't be answered.
 
