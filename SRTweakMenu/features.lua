@@ -6745,26 +6745,109 @@ function F.strip_outfit(ctx, p)
     worn_count(p), record, slot, before, tostring(after_items)))
 end
 
+-- A packed outfit as the list the game keeps in a save, written to `at`: how many pieces.
+-- (each packed piece: item id << 20, wear option << 14, category << 7, variant)
+function F.unpack_outfit(bytes, at)
+  local items, n = {}, 0
+  for i = 0, math.min(read_u32(G.CLOTHING_ITEM_COUNT), 4096) - 1 do
+    local item = G.CLOTHING_ITEMS + i * 96
+    local id = read_u32(item + 16)
+    items[id] = items[id] or item
+  end
+  for i = 0, math.min(bytes:byte(1), (#bytes - 1) // 4, 54) - 1 do
+    local v = string.unpack(">I4", bytes, 2 + i * 4)
+    local item, option, variant = items[v >> 20], (v >> 14) & 63, v & 127
+    if item and option < read_u32(item + 32) and variant < read_u32(item + 40) then
+      local to = at + n * 16
+      write_u32(to, v >> 20)
+      write_u32(to + 4, read_u32(read_u32(item + 36) + variant * 92 + 8))
+      write_u32(to + 8, (v >> 7) & 127)
+      write_u32(to + 12, read_u32(read_u32(item + 28) + option * 52 + 8))
+      n = n + 1
+    end
+  end
+  return n
+end
+
 local function wear_outfit(ctx, p, bytes)
   local record = read_u32(p + G.CUSTOM)
   if not bytes or not G.pointer_ok(record) then return false end
+  local list = G.buffer(ctx, 1)
+  local n = F.unpack_outfit(bytes, list)
+  if n == 0 then return false end
   -- (whatever is still listed comes off first, or it would keep its slots)
-  if worn_count(p) > 0 then F.strip_outfit(ctx, p) end
-  local reader, buffer = G.buffer(ctx, 1), G.buffer(ctx, 2)
-  local cursor = reader + 16
-  for i = 1, #bytes do write_u8(buffer + i - 1, bytes:byte(i)) end
-  write_u32(reader, #bytes); write_u32(reader + 4, buffer); write_u32(cursor, 0)
-  G.call(ctx, G.OUTFIT_WEAR, { record, reader, cursor, 0 })
+  if worn_count(p) > 0 then F.strip_outfit(ctx, p); F.unpack_outfit(bytes, list) end
+  G.call(ctx, G.OUTFIT_WEAR, { record, list, n, 0, 0 })
   G.call(ctx, G.CLOTHING_FINISH, {})
-  wml.log(string.format("player model: outfit put back on (%d items, %d of %d bytes read, %d now worn)", bytes:byte(1), read_u32(cursor), #bytes, worn_count(p)))
+  -- The colours kept for the hair, beard, mustache, sideburns and eyebrows, on what's worn there now.
+  local slot = read_u32(record + 8)
+  for i = 0, (slot < 12 and math.min(read_u32(G.HAIR_KEPT_COUNT + slot * 4), 5) or 0) - 1 do
+    local kept = G.HAIR_KEPT + slot * 60 + i * 12
+    local colour = read_u32(kept + 8)
+    if read_u32(kept) == record and G.pointer_ok(colour) then
+      for _, w in ipairs(F.worn(p)) do
+        if w.slot == read_u32(kept + 4) then G.call(ctx, G.HAIR_COLOUR_PUT, { record, w.slot, colour }) break end
+      end
+    end
+  end
+  wml.log(string.format("player model: outfit put back on (%d of %d items, %d now worn)", n, bytes:byte(1), worn_count(p)))
   return true
+end
+-- Nobody goes without a single piece (hair and eyes are pieces too): with no outfit kept, the game's first clothes.
+function F.wear_default(ctx, p)
+  local record = read_u32(p + G.CUSTOM)
+  if not G.pointer_ok(record) then return end
+  G.call(ctx, G.OUTFIT_DEFAULT, { record, 0, 0 })
+  G.call(ctx, G.CLOTHING_FINISH, {})
+  wml.log(string.format("player model: no outfit known; the game's first clothes put on (%d now worn)", worn_count(p)))
 end
 local function put_on_outfit(ctx, p)
   local M = F.model
-  if not M.outfit or not wear_outfit(ctx, p, M.outfit) then return end
-  M.outfit = nil
-  save_outfit(nil)
+  if M.outfit and wear_outfit(ctx, p, M.outfit) then
+    M.outfit = nil
+    save_outfit(nil)
+  elseif worn_count(p) == 0 and not wear_outfit(ctx, p, last_outfit()) then
+    F.wear_default(ctx, p)
+  end
 end
+
+-- A game saved while you're someone else has your outfit in it, not the bare body under them: quick save, the
+-- save menu, autosaves and the copy the game takes at the start of a mission all fill their record here.
+G.hook(G.SAVE_FILL, function(ctx)
+  local save = ctx:r(3) & 0xFFFFFFFF
+  ctx:call_original()
+  local M = F.model
+  if not M.outfit or (ctx:r(3) & 0xFF) == 0 or not G.pointer_ok(save) or read_u32(save + G.SAVE_WORN) ~= 0 then return end
+  local p = read_u32(G.PLAYER)
+  if p == 0 or own_definition(read_u32(p + G.HUMAN_DEF)) then return end
+  local n = F.unpack_outfit(M.outfit, save + G.SAVE_WORN + 4)
+  write_u32(save + G.SAVE_WORN, n)
+  wml.log(string.format("player model: your outfit (%d pieces) goes into the save", n))
+end)
+-- And back: a save without a single piece was made as someone else with a menu before 2.11.2, so the outfit last
+-- taken off goes on, or the game's first clothes. After a mission the same runs on the body you have: someone
+-- else's gets none of your clothes.
+G.hook(G.SAVE_LOOK, function(ctx)
+  local save, colours_only = ctx:r(3) & 0xFFFFFFFF, (ctx:r(4) & 0xFF) ~= 0
+  local p = read_u32(G.PLAYER)
+  if p == 0 or not G.pointer_ok(save) then return ctx:call_original() end
+  local count = read_u32(save + G.SAVE_WORN)
+  if not own_definition(read_u32(p + G.HUMAN_DEF)) then
+    if F.model.name and F.model.outfit then write_u32(save + G.SAVE_WORN, 0) end
+    ctx:call_original()
+    write_u32(save + G.SAVE_WORN, count)
+    return
+  end
+  if count == 0 then
+    local bytes = F.model.outfit or last_outfit()
+    count = bytes and F.unpack_outfit(bytes, save + G.SAVE_WORN + 4) or 0
+    write_u32(save + G.SAVE_WORN, count)
+    wml.log(string.format("player model: this save has no clothes in it; %s",
+      count > 0 and string.format("your last outfit goes on (%d pieces)", count) or "no outfit is known either"))
+  end
+  ctx:call_original()
+  if count == 0 and not colours_only then F.wear_default(ctx, p) end
+end)
 -- Settings: the last outfit taken off, back on (a game saved while you were
 -- someone else, or undressed by the old bug).
 function F.outfit_back(ctx, p)
@@ -6772,7 +6855,7 @@ function F.outfit_back(ctx, p)
   if F.model.name then return "Change back to yourself first" end
   local bytes = F.model.outfit or last_outfit()
   if not bytes then return "No outfit kept to put back" end
-  wear_outfit(ctx, p, bytes)
+  if not wear_outfit(ctx, p, bytes) then return "That outfit can't be put on" end
   F.model.outfit = nil
   os.remove(OUTFIT_FILE)
   return string.format("Your outfit is back on (%d pieces)", bytes:byte(1))

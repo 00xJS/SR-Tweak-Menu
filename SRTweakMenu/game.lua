@@ -310,7 +310,14 @@ G.COLLISION_UPDATE, G.COLLISION_WORLD = 0x826CA870, 0x8370DC88
 -- body has, so a swapped model wears them twisted. The co-op mod's calls:
 G.CUSTOM          = 4484
 G.OUTFIT_PACK     = 0x8248DCA8  -- (writer {u32 length, u32 buffer*}, record): count byte + 4 bytes per worn item
-G.OUTFIT_WEAR     = 0x8248DE28  -- (record, reader {u32 length, u32 buffer*}, cursor*, 0)
+-- (0x8248DE28 unpacks and wears such a list, but it hands every piece to multiplayer's books, 0x82379D18, which
+-- have no room in a normal game: a write to address 0. Loading a save wears its list with OUTFIT_WEAR, without them.)
+G.OUTFIT_WEAR     = 0x82318788  -- (record, list, how many, 0, 0); 16 bytes each: item id, variant id, category, wear option id
+G.OUTFIT_DEFAULT  = 0x82317CD8  -- (record, 0, 0): everything off, the game's own first clothes on
+G.CLOTHING_ITEMS, G.CLOTHING_ITEM_COUNT = 0x8303C710, 0x8370E7C8  -- 96 bytes each: +16 id, +28/+32 wear options (52 bytes, +8 id), +36/+40 variants (92 bytes, +8 id)
+G.SAVE_FILL       = 0x82207E10  -- (save, now): writes the game into a save record, for every kind of save; 0 = refused
+G.SAVE_LOOK       = 0x822067A8  -- (save, colours and clothes only): puts a save's sliders, clothes and colours on the player
+G.SAVE_WORN       = 1612        -- in a save record: how many pieces you wear, then the list as above (room for 128)
 G.OUTFIT_REMOVE   = 0x8248D340  -- (record): takes everything off
 G.CLOTHING_FINISH = 0x8248CFC8  -- (): works through the clothing queue (loads, takes off)
 G.OUTFIT_REMOVE_ONE = 0x8248D198  -- (record, item)

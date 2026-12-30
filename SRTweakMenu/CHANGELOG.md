@@ -1,5 +1,13 @@
 # SR Tweak Menu - changes
 
+## 2.11.2
+
+- Saving while you play as someone else keeps your own outfit in the save. It
+  was saved without any clothes, hair or eyes before, and Restore Playa Model
+  after loading it brought you back bare. A save like that gets the outfit the
+  menu last took off you, or the game's first clothes, when you load it.
+- Restore Playa Model and Restore outfit no longer crash SaintsRow-XEXRecomp.
+
 ## 2.11.1
 
 - Unlock all collectibles also keeps which CDs you found. Only their number was

@@ -2530,4 +2530,84 @@ do
   print("unlocks with the game's own page: the menu closes first OK")
 end
 
+-- Your outfit: kept in a save made as someone else, back on without multiplayer's books.
+do
+  local F, G = require("features"), require("game")
+  local p = read_u32(G.PLAYER)
+  local was_def, was_record = read_u32(p + G.HUMAN_DEF), read_u32(p + G.CUSTOM)
+  local OWN, GAT, REC, SAVE = 0x4A020000, 0x4A021000, 0x4A022000, 0x4A030000
+  local WEARS, VARIANTS, HAIR = 0x4A023000, 0x4A024000, 0x4A025000
+  for def, name in pairs({ [OWN] = "StyleTest_PC", [GAT] = "SP_Gat" }) do
+    write_u32(def + G.D.NAME, def + 0x800)
+    for k = 1, #name + 1 do write_u8(def + 0x7FF + k, name:byte(k) or 0) end
+  end
+  write_u32(p + G.CUSTOM, REC); write_u32(REC + 8, 11)
+  write_u32(G.CLOTHING_ITEM_COUNT, 3)
+  for i = 0, 2 do
+    local item = G.CLOTHING_ITEMS + i * 96
+    write_u32(item + 16, 0x100 + i); write_u32(item + 28, WEARS); write_u32(item + 32, 2)
+    write_u32(item + 36, VARIANTS); write_u32(item + 40, 3)
+  end
+  for i = 0, 1 do write_u32(WEARS + i * 52 + 8, 0x700 + i) end
+  for i = 0, 2 do write_u32(VARIANTS + i * 92 + 8, 0x900 + i) end
+  -- two real pieces, one item the game doesn't have, one variant past the list
+  local function pack(id, wear, key, variant) return string.pack(">I4", id << 20 | wear << 14 | key << 7 | variant) end
+  local bytes = string.char(4) .. pack(0x101, 1, 0, 2) .. pack(0x999, 0, 5, 0) .. pack(0x102, 0, 53, 1) .. pack(0x100, 0, 9, 3)
+  local want = { 0x101, 0x902, 0, 0x701, 0x102, 0x901, 53, 0x700 }
+  local function list_is(at, what) for i, v in ipairs(want) do assert(read_u32(at + (i - 1) * 4) == v, what .. " " .. i) end end
+  local worn_at, worn, colours, defaults, multiplayer = G.WORN_COUNT + 44, 0, 0, 0, 0
+  local old = {}
+  for a, f in pairs({
+    [0x82318788] = function(c)
+      assert(c.regs[3] == REC and c.regs[5] == 2 and c.regs[6] == 0 and c.regs[7] == 0, "worn as loading a save does it")
+      list_is(c.regs[4], "list"); worn = worn + 1; write_u32(worn_at, 2)
+      write_u32(G.WORN_TABLE + 11 * 1080, G.CLOTHING_ITEMS + 96); write_u32(G.WORN_TABLE + 11 * 1080 + 16, HAIR)
+      write_u32(HAIR + 32, 0)
+    end,
+    [0x82317CD8] = function(c) assert(c.regs[3] == REC and c.regs[4] == 0 and c.regs[5] == 0); defaults = defaults + 1; write_u32(worn_at, 5) end,
+    [0x823220D0] = function(c) assert(c.regs[3] == REC and c.regs[4] == 0 and c.regs[5] == HAIR + 0x100); colours = colours + 1 end,
+    [0x8248DE28] = function() multiplayer = multiplayer + 1 end,
+  }) do old[a] = FAKE[a] or false; FAKE[a] = f end
+  write_u32(G.HAIR_KEPT_COUNT + 44, 1)
+  write_u32(G.HAIR_KEPT + 660, REC); write_u32(G.HAIR_KEPT + 664, 0); write_u32(G.HAIR_KEPT + 668, HAIR + 0x100)
+
+  local function fill(ok, count)
+    local c = make_ctx(); c.regs[3] = SAVE
+    c.call_original = function() write_u32(SAVE + 1612, count); for i = 0, 7 do write_u32(SAVE + 1616 + i * 4, 0) end; c.regs[3] = ok end
+    hooks[0x82207E10](c); assert(c.regs[3] == ok, "the answer must stay"); return read_u32(SAVE + 1612)
+  end
+  local function load_look(r4)
+    local c, seen = make_ctx(); c.regs[3] = SAVE; c.regs[4] = r4 or 0
+    c.call_original = function() seen = read_u32(SAVE + 1612) end
+    hooks[0x822067A8](c); return seen
+  end
+  local M = F.model
+  M.outfit, M.name = bytes, "SP_Gat"
+  write_u32(p + G.HUMAN_DEF, GAT)
+  assert(fill(1, 0) == 2, "a save made as someone else should have your outfit"); list_is(SAVE + 1616, "save")
+  assert(load_look() == 0 and read_u32(SAVE + 1612) == 2, "someone else's body gets none of it, the save keeps it")
+  assert(fill(0, 0) == 0, "a refused save is left alone")
+  assert(fill(1, 7) == 7, "a save with clothes is left alone")
+  write_u32(p + G.HUMAN_DEF, OWN)
+  assert(fill(1, 0) == 0, "as yourself the save is the game's")
+  -- a save made bare by an older menu
+  assert(load_look() == 2, "the kept outfit should go on"); list_is(SAVE + 1616, "mended save")
+  assert(fill(1, 7) == 7 and load_look() == 7, "a whole save loads as it is")
+  os.remove(TMP .. "/player_outfit_last.txt"); M.outfit, M.name = nil, nil
+  fill(1, 0); write_u32(worn_at, 0)
+  assert(load_look(1) == 0 and defaults == 0)
+  assert(load_look() == 0 and defaults == 1, "with no outfit known the game's first clothes")
+  -- Restore outfit
+  write_u32(worn_at, 0); M.outfit = bytes
+  assert(F.outfit_back(make_ctx(), p):find("back on") and worn == 1 and colours == 1 and not M.outfit)
+  M.outfit = string.char(1) .. pack(0x999, 0, 0, 0)
+  assert(F.outfit_back(make_ctx(), p):find("can't") and worn == 1)
+  assert(multiplayer == 0, "the multiplayer way of dressing crashes SaintsRow-XEXRecomp")
+  for a, f in pairs(old) do FAKE[a] = f or nil end
+  M.outfit = nil
+  write_u32(worn_at, 0); write_u32(G.HAIR_KEPT_COUNT + 44, 0); write_u32(G.CLOTHING_ITEM_COUNT, 0)
+  write_u32(p + G.HUMAN_DEF, was_def); write_u32(p + G.CUSTOM, was_record)
+  print("your outfit: into saves made as someone else, back on, bare saves mended OK")
+end
+
 print("OK")
