@@ -4,7 +4,9 @@
 It runs the same disc version as Saints Reborn, so nearly every address the menu uses is the same there. What it
 doesn't have is script mods. `winmm.dll`, built from this folder, adds them.
 
-**State: works. It is being tested row by row right now, before the first release.**
+**State: works, and it's new on this port. Not every option has been tried here.** Tell us what works and what
+doesn't in the #bugs channel on [Discord](https://discord.gg/j2paGr2t6c), with your version of SaintsRow-XEXRecomp, the
+row of the menu, and `mods\wml.log` if you can.
 
 ## Install
 
