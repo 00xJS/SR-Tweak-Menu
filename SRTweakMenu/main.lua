@@ -691,6 +691,8 @@ do
   F.apply_precise_turning()
 end
 
+require("collectibles").install()
+
 -- ------------------------------------------------------------ SaintsRow-XEXRecomp
 --
 -- Its loader (xexrecomp/) sets wml.host. It can't change the game's packfiles, run

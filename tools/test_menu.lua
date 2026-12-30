@@ -2461,8 +2461,35 @@ do
   write_u32(G.MUSIC_GENRES, GENRES); write_u32(G.MUSIC_GENRE_COUNT, 1)
   write_u32(GENRES + 4, SONGS); write_u32(GENRES + 8, 3)
   for k = 0, 2 do write_u32(SONGS + k * 44 + 24, k) end
+  -- 70 items in a ring: 60 CDs, and 10 of another kind.
+  local ITEM, CD, OTHER, VT, HIDE = 0x4A001000, 0x4A000800, 0x4A000900, 0x4A000A00, 0x4A000B00
+  local function id_of(k) return 0xC0D00000 + k end
+  write_u32(CD + 68, 0x824064A8); write_u32(CD + 112, 7); write_u32(OTHER + 68, 0x82406670)
+  write_u32(VT + 20, HIDE + 4); write_u32(VT + 12, HIDE)
+  for k = 0, 69 do
+    local at = ITEM + k * 128
+    write_u32(at, VT); write_u32(at + 76, ITEM + ((k + 1) % 70) * 128); write_u32(at + 80, id_of(k))
+    write_u32(at + 96, k % 7 == 6 and OTHER or CD)
+  end
+  write_u32(0x8370F8CC, ITEM)
+  local hidden = 0
+  FAKE[HIDE + 4] = function(c) c.regs[3] = 1 end
+  FAKE[HIDE] = function() hidden = hidden + 1 end
+  for i = 0, 59 do write_u32(p + 20988 + i * 4, i < 7 and id_of(i < 6 and i or 7) or 0) end
   write_u32(p + G.P_CDS, 7)
-  local left = { unlock_collectibles = function() return G.CD_MAX - read_u32(p + G.P_CDS) end, unlock_music = F.locked_songs }
+  local function check(at, count, first)
+    assert(read_u32(count) == 60, "not 60 CDs")
+    local has = {}
+    for i = 0, 59 do
+      local id = read_u32(at + i * 4)
+      local k = id - 0xC0D00000
+      assert(k >= 0 and k < 70 and k % 7 ~= 6 and not has[id], "CD " .. i .. " has no id of its own")
+      has[id] = true
+    end
+    for i = 0, first - 1 do assert(read_u32(at + i * 4) == id_of(i < 6 and i or 7), "a CD you had moved") end
+  end
+  local CDS = require("collectibles")
+  local left = { unlock_collectibles = function() return #select(2, CDS.found(p)) end, unlock_music = F.locked_songs }
   for id, still in pairs(left) do
     if not MENU.is_open() then press("F5") end
     assert(still() > 0, id .. ": nothing to unlock in the test")
@@ -2476,7 +2503,30 @@ do
     MENU.activate_row(make_ctx(), F.items[id])
     assert(MENU.is_open(), id .. ": nothing left to unlock, the menu stays open")
   end
+  check(p + 20988, p + G.P_CDS, 7)
+  assert(hidden == 53 and read_u32(CD + 112) == 60, "the CDs should be found in the world too")
+  -- Loading saves: the broken one gets its ids, a whole one stays, one with nothing to fill in keeps what's real.
+  local SAVE, ran = 0x4A010000, 0
+  local function load_save(n, ids)
+    write_u32(SAVE + 332, n)
+    for i = 0, 63 do write_u32(SAVE + 336 + i * 4, ids[i + 1] or 0) end
+    local c = make_ctx(); c.regs[3] = SAVE; c.call_original = function() ran = ran + 1 end
+    hooks[0x822066C0](c)
+    assert(c.regs[3] == SAVE, "the save's address changed")
+  end
+  load_save(60, {}); check(SAVE + 336, SAVE + 332, 0)
+  load_save(60, { id_of(0), 0, id_of(1) }); check(SAVE + 336, SAVE + 332, 2)
+  load_save(3, { id_of(5), id_of(1), id_of(9) })
+  assert(read_u32(SAVE + 332) == 3 and read_u32(SAVE + 336) == id_of(5) and read_u32(SAVE + 344) == id_of(9), "a whole save was changed")
+  load_save(0, {}); assert(read_u32(SAVE + 332) == 0)
+  write_u32(0x8370F8CC, 0)
+  load_save(60, {}); assert(read_u32(SAVE + 332) == 0, "with no items nothing may be looked up")
+  assert(ran == 5, "the game's own loading must always run")
+  assert(CDS.unlock(make_ctx(), p) == "All 60 CDs already found", "CDs you have count without their items")
+  write_u32(p + G.P_CDS, 0)
+  assert(CDS.unlock(make_ctx(), p) == "The hidden CDs aren't loaded yet" and read_u32(p + G.P_CDS) == 0)
   write_u32(G.MUSIC_GENRES, was); write_u32(G.MUSIC_GENRE_COUNT, count)
+  print("hidden CDs: every id written, broken saves mended as they load OK")
   print("unlocks with the game's own page: the menu closes first OK")
 end
 

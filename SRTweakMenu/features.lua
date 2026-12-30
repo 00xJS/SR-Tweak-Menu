@@ -1676,7 +1676,7 @@ category("Settings", {
     run = function(ctx) return F.unlock_music(ctx) end },
   { id = "unlock_collectibles", label = "Unlock all collectibles", kind = "action", needs = "player",
     help = "All 60 hidden CDs found, with every bonus song they unlock. The game shows each song: Enter or A goes on.",
-    closes = function(p) return p ~= 0 and read_u32(p + G.P_CDS) < G.CD_MAX end,
+    closes = function(p) return p ~= 0 and #select(2, require("collectibles").found(p)) > 0 end,
     run = function(ctx, p) return F.unlock_collectibles(ctx, p) end },
   { id = "unlock_clothing", label = "Unlock all clothing", kind = "action",
     help = "Adds every clothing and jewelry item to your wardrobe.",
@@ -7599,20 +7599,8 @@ function F.unlock_music(ctx)
   end
   return songs > 0 and string.format("%d songs unlocked for your playlists", songs) or "Every song is already yours"
 end
--- Unlock all collectibles: all 60 CDs found, the six bonus songs they give
--- unlocked, and the "CDs found" statistic up to date.
-function F.unlock_collectibles(ctx, p)
-  local have = read_u32(p + G.P_CDS)
-  if have >= G.CD_MAX then return "All 60 CDs already found" end
-  local buf = G.buffer(ctx, 3)
-  write_u32(buf, G.CD_MAX - have)
-  G.call(ctx, G.STAT_ADD, { G.STAT_CDS, buf })
-  write_u32(p + G.P_CDS, G.CD_MAX)
-  for k = 1, 6 do
-    G.call(ctx, G.UNLOCK, { G.call(ctx, G.UNLOCK_HASH, { G.cstr(ctx, "cd_collectible" .. k, 0), 0 }) })
-  end
-  return "All 60 CDs found: every bonus song unlocked"
-end
+-- Unlock all collectibles: collectibles.lua.
+function F.unlock_collectibles(ctx, p) return require("collectibles").unlock(ctx, p) end
 
 function F.apply_everybody(ctx, p, names)
   local numbers, kept = {}, {}
