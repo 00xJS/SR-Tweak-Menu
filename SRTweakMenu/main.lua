@@ -695,12 +695,14 @@ end
 --
 -- Its loader (xexrecomp/) sets wml.host. It can't change the game's packfiles, run
 -- the two DLLs or set the port's post-process look, so rows that need those are out
--- of sight there. So is the Creator tab: SR Creator isn't made for it.
+-- of sight there. So are the First Person rows (they switch Saints Reborn's own mod) and
+-- the Creator tab: SR Creator isn't made for it.
 if wml.host then
   require("reborn_saves").install()
   local function out() return true end
   for _, id in ipairs({ "weapon_switch", "nitro_all", "bloom", "rewards_header", "reward_bulletproof", "reward_blastproof",
-      "reward_crashproof", "reward_police_forget", "reward_gangs_forget", "customize_clothing_mods", "style_movement" }) do
+      "reward_crashproof", "reward_police_forget", "reward_gangs_forget", "customize_clothing_mods", "style_movement",
+      "first_person", "fp_fov" }) do
     if F.items[id] then F.items[id].hidden = out end
   end
   for id, it in pairs(F.items) do

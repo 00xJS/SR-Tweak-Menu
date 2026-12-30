@@ -18,6 +18,11 @@ You need the USA disc's files and no Title Update (the menu switches itself off 
 
 `mods\wml.log` says what happened. A line with `OFF:` names the reason if the menu isn't there.
 
+To update the menu, close the game and copy the new `winmm.dll` and `mods` over the old ones. Your saved tweaks, looks
+and places stay. `mod.ini` goes back to its defaults, so keep a copy if you changed something in it.
+
+After an update of SaintsRow-XEXRecomp itself the next start compiles the code again, with the menu's functions.
+
 To remove it, delete `winmm.dll` and `mods\SRTweakMenu`. The functions added to
 `compiler\config\game.overrides` do no harm; the list from before is next to it as `game.overrides.before-mods`.
 
@@ -28,6 +33,8 @@ To remove it, delete `winmm.dll` and `mods\SRTweakMenu`. The functions added to
 - Weapon switch (the port has its own number keys) and the plain text look, which are DLLs made for Saints Reborn
 - Bloom, and the part of the filters that goes beyond colour
 - SR Creator, and the menu's Creator tab
+- The menu's First person rows, which switch Saints Reborn's own mod. Newer builds of the port have a first person
+  view of their own (B)
 
 ## Saves from Saints Reborn
 
