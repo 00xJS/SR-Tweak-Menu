@@ -1,5 +1,14 @@
 # SR Tweak Menu - changes
 
+## 2.11.1
+
+- Unlock all collectibles no longer spoils your save. A save made after it
+  crashed the game every time it was loaded, because the list of the CDs you
+  found stayed empty. Such saves load again with this version: load yours and
+  save once.
+- Unlock all music and Unlock all collectibles close the menu first. The game's
+  own pages about the new songs came up over it and couldn't be answered.
+
 ## 2.11.0
 
 - World > Christmas snow: snow falls on a white Stilwater. Roads, sidewalks,
@@ -11,12 +20,6 @@
   on Default).
   Off by default; no game files are changed, and switching it off puts
   everything back.
-- Unlock all music and Unlock all collectibles close the menu first. The game's
-  own pages about the new songs came up over it and couldn't be answered.
-- Unlock all collectibles no longer spoils your save. A save made after it
-  crashed the game every time it was loaded, because the list of the CDs you
-  found stayed empty. Such saves load again with this version: load yours and
-  save once.
 - Free camera: rain and falling snow follow the camera. They stayed where it
   was switched on.
 
