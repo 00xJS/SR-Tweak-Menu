@@ -130,7 +130,7 @@ pages; every row has a help line in the menu.
   Shoulder camera closer), First person and First person field of view,
   Camera turn speed
 - **Free camera:** Free camera (fly it, or leave it on a shot and play from
-  there, also in cutscenes), Free camera mode, Freeze world
+  there, also in cutscenes; the HUD is hidden), Free camera mode, Freeze world
 - **UI+ > HUD options:** HUD styles (itsMJQ's reactive HUD), HUD style
   (Default+ or SR '22), a **Default+ HUD** and an **SR '22 HUD** page (HUD
   motion, camera sensitivity, reactive motions and their strength, a

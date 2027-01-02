@@ -9,6 +9,7 @@ local C,M=require("hud_settings"),require("hud_motion")
 local H = { enabled = function() return false end, input = function() return {} end, failed = false }
 local W = require("tribal_wheel")
 local N=require("native_hud")
+local FREECAM=require("freecam")
 W.enabled = function() return H.enabled() and not H.failed end
 M.enabled = function() return H.enabled() and not H.failed and not G.screen_up() and not G.in_cutscene() and not G.in_front_end() end
 local r16, r32, rf = wml.read_u16, wml.read_u32, wml.read_f32
@@ -576,6 +577,9 @@ end
 G.hook(H.ADDR.pass, function(ctx)
   UI.draw_overlay(ctx)
   current, scope = nil, nil
+  -- No HUD in the free camera: the pass is skipped, as the game does itself after hud_hide(). Its
+  -- own flag stays as it is, so leaving brings the HUD back unless Hide HUD (or a cutscene) has it off.
+  if FREECAM.on then return end
   -- Switching off restores the native path immediately, including after a
   -- rendering failure. Missing assets also leave the native circle intact.
   if not H.enabled() then H.failed = false;require("hud_layout").failed=false end

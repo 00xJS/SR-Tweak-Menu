@@ -932,7 +932,17 @@ do
   local MENU = require("menu")
   if MENU.is_open() then press("F5") end
   F.items.free_cam.v = false
+  -- The HUD pass runs in normal play and not in the free camera.
+  local function hud_drawn()
+    local drawn = false
+    local hc = make_ctx(); hc.call_original = function() drawn = true end
+    hooks[0x822E1508](hc)
+    return drawn
+  end
+  write_u8(0x827AEDF2, 1)
+  assert(hud_drawn(), "no HUD before the free camera")
   local msg = F.toggle(make_ctx(), F.items.free_cam)
+  assert(not hud_drawn(), "HUD drawn while flying")
   assert(msg:find("Free camera on"), msg)
   assert(read_u32(CAM) == 5, "mode 5 not pushed")
   keys_down["W"] = true; update(10); keys_down["W"] = nil
@@ -963,6 +973,7 @@ do
   hooks[0x82788EC4](c)
   update(1)
   assert(F.FREECAM.mode == 2 and F.items.cam_mode.v == 2, "A should hold the shot")
+  assert(not hud_drawn(), "HUD drawn in a fixed shot")
   write_u16(STATE + 4, 0x1000)
   c = make_ctx(); c.regs[3] = 0; c.regs[5] = STATE
   hooks[0x82788EC4](c)
@@ -996,6 +1007,7 @@ do
   assert(F.FREECAM.mode == 1 and F.FREECAM.flying(), "back to flying")
   msg = F.toggle(make_ctx(), F.items.free_cam)
   assert(popped and not F.FREECAM.on, "mode 5 not popped")
+  assert(hud_drawn() and read_u8(0x827AEDF2) == 1, "HUD not back after the free camera")
   write_f32(P + 20, 0); write_f32(P + 24, 0); write_f32(P + 28, 0)
 end
 

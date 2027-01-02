@@ -1332,7 +1332,7 @@ category("Visual", {
     help = "",
     run = function(ctx, p, v, it) return F.set_filter(FILTERS[it.v]) end },
   { id = "free_cam", label = "Free camera", kind = "toggle", needs = "player", momentary = true,
-    help = "Move: WASD / left stick. Look: mouse / right stick. Up / down: E / Q or triggers. Zoom: Z / X or LB / RB. Faster: Shift. A / Enter plays from this shot.",
+    help = "Move: WASD / left stick. Look: mouse / right stick. Up / down: E / Q or triggers. Zoom: Z / X or LB / RB. Faster: Shift. A / Enter plays from this shot. The HUD is hidden while it's on.",
     change = function(ctx, p, v, it)
       if it.v then
         if require("snapshot").active(FREECAM) then it.v = false return "Snapshot photo mode is open: close it first" end

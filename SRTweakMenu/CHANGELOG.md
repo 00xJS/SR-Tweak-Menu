@@ -1,5 +1,10 @@
 # SR Tweak Menu - changes
 
+## Unreleased
+
+- Free camera: the HUD is hidden while it's on, and comes back when you leave
+  it (unless Hide HUD is on). The menu still shows when you open it.
+
 ## 2.11.2
 
 - Saving while you play as someone else keeps your own outfit in the save. It
